@@ -1,0 +1,28 @@
+# ROS 2 generated directories
+build/
+install/
+log/
+
+# Python environments
+ai_env/
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+
+# AI model weights
+*.pt
+*.pth
+*.onnx
+
+# ROS bags
+*.db3
+*.mcap
+
+# Editor files
+.vscode/
+.idea/
+
+# Local environment
+.env
