@@ -1,0 +1,17 @@
+/**:
+  ros__parameters:
+    # Coordinate frames
+    map_frame_id: map
+    odom_frame_id: odom
+    base_frame_id: base_link
+    laser_frame_id: laser_frame
+    camera_frame_id: camera_link
+
+    # Sensor topics
+    scan_topic: /scan
+    image_topic: /camera/image_raw
+    camera_info_topic: /camera/camera_info
+
+    # Localization topics
+    map_topic: /map
+    odom_topic: /odom
