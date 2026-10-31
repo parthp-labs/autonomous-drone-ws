@@ -137,21 +137,22 @@ class MavlinkBridge(Node):
             )
 
     def publish_mock_telemetry(self):
-        # Mock attitude: level orientation
-        attitude_msg = Vector3Stamped()
+        # Read attitude from backend
+        roll, pitch, yaw = self.backend.attitude_rpy
 
+        attitude_msg = Vector3Stamped()
         attitude_msg.header.stamp = self.get_clock().now().to_msg()
         attitude_msg.header.frame_id = 'base_link'
 
-        attitude_msg.vector.x = 0.0  # Roll (rad)
-        attitude_msg.vector.y = 0.0  # Pitch (rad)
-        attitude_msg.vector.z = 0.0  # Yaw (rad)
+        attitude_msg.vector.x = roll  # Roll (rad)
+        attitude_msg.vector.y = pitch  # Pitch (rad)
+        attitude_msg.vector.z = yaw  # Yaw (rad)
 
         self.attitude_publisher.publish(attitude_msg)
 
         # Clearly identify this as mock flight-mode data
         flight_mode_msg = String()
-        flight_mode_msg.data = 'MOCK'
+        flight_mode_msg.data = self.backend.flight_mode
 
         self.flight_mode_publisher.publish(flight_mode_msg)
 
