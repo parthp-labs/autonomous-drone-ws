@@ -1,21 +1,41 @@
 import rclpy
 from rclpy.node import Node
-from geometry_msgs.msg import TwistStamped
+from geometry_msgs.msg import TwistStamped, Vector3Stamped
+from std_msgs.msg import String
+
 from rclpy.qos import (
     QoSProfile,
     ReliabilityPolicy,
     DurabilityPolicy,
     HistoryPolicy,
 )
+from rclpy.clock import Clock
+from rclpy.clock_type import ClockType
+
 import math
+
+from .mock_backend import MockFlightController
 
 
 class MavlinkBridge(Node):
     def __init__(self):
         super().__init__('mavlink_bridge')
+        self.backend = MockFlightController()
+
+        # Creating a monotonic clock
+        self.steady_clock = Clock(clock_type=ClockType.STEADY_TIME)
+
+        # Watchdog timer
+        self.declare_parameter('command_timeout_sec', 0.5)
+        self.command_timeout_sec = float(
+            self.get_parameter('command_timeout_sec').value)
+
+        self.last_valid_command_time = None
+        self.watchdog_expired = False
 
         self.get_logger().info('MAVLink bridge node initialized')
 
+        # Subscribers
         cmd_vel_qos = QoSProfile(
             history=HistoryPolicy.KEEP_LAST,
             depth=1,
@@ -28,6 +48,31 @@ class MavlinkBridge(Node):
             '/navigation/cmd_vel',
             self.cmd_vel_callback,
             cmd_vel_qos,
+        )
+
+        # Publishers
+        self.attitude_publisher = self.create_publisher(
+            Vector3Stamped,
+            '/drone/attitude',
+            10,
+        )
+
+        self.flight_mode_publisher = self.create_publisher(
+            String,
+            '/drone/flight_mode',
+            10,
+        )
+
+        # Timers
+        self.watchdog_timer = self.create_timer(
+            0.05,
+            self.watchdog_callback,
+            clock=self.steady_clock,
+        )
+
+        self.telemetry_timer = self.create_timer(
+            0.1,
+            self.publish_mock_telemetry,
         )
 
     def cmd_vel_callback(self, msg: TwistStamped):
@@ -54,6 +99,11 @@ class MavlinkBridge(Node):
             )
             return
 
+        self.last_valid_command_time = self.steady_clock.now()
+        self.watchdog_expired = False
+
+        self.backend.accept_velocity(command_values)
+
         self.get_logger().info(
             f'Command received | '
             f'Frame: {msg.header.frame_id} | '
@@ -64,6 +114,46 @@ class MavlinkBridge(Node):
             f'{msg.twist.angular.y:.2f}, '
             f'{msg.twist.angular.z:.2f})'
         )
+
+    def watchdog_callback(self):
+        if self.last_valid_command_time is None:
+            return
+
+        if self.watchdog_expired:
+            return
+
+        elapsed = (self.steady_clock.now() - self.last_valid_command_time)
+
+        if elapsed.nanoseconds > self.command_timeout_sec * 1e9:
+            self.watchdog_expired = True
+            self.backend.stop()
+
+            self.get_logger().warning(
+                f'Command watchdog expired after '
+                f'{elapsed.nanoseconds / 1e9:.3f} seconds'
+            )
+            self.get_logger().info(
+                'Mock backend stopped; velocity setpoint cleared'
+            )
+
+    def publish_mock_telemetry(self):
+        # Mock attitude: level orientation
+        attitude_msg = Vector3Stamped()
+
+        attitude_msg.header.stamp = self.get_clock().now().to_msg()
+        attitude_msg.header.frame_id = 'base_link'
+
+        attitude_msg.vector.x = 0.0  # Roll (rad)
+        attitude_msg.vector.y = 0.0  # Pitch (rad)
+        attitude_msg.vector.z = 0.0  # Yaw (rad)
+
+        self.attitude_publisher.publish(attitude_msg)
+
+        # Clearly identify this as mock flight-mode data
+        flight_mode_msg = String()
+        flight_mode_msg.data = 'MOCK'
+
+        self.flight_mode_publisher.publish(flight_mode_msg)
 
 
 def main(args=None):
