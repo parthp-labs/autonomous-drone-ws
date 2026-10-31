@@ -16,6 +16,8 @@ import math
 
 from .mock_backend import MockFlightController
 
+from drone_interfaces.msg import DroneState
+
 
 class MavlinkBridge(Node):
     def __init__(self):
@@ -60,6 +62,12 @@ class MavlinkBridge(Node):
         self.flight_mode_publisher = self.create_publisher(
             String,
             '/drone/flight_mode',
+            10,
+        )
+
+        self.drone_state_publisher = self.create_publisher(
+            DroneState,
+            '/drone/state',
             10,
         )
 
@@ -155,6 +163,36 @@ class MavlinkBridge(Node):
         flight_mode_msg.data = self.backend.flight_mode
 
         self.flight_mode_publisher.publish(flight_mode_msg)
+
+        # Publish complete mock drone state
+        state_msg = DroneState()
+
+        state_msg.header.stamp = self.get_clock().now().to_msg()
+        state_msg.header.frame_id = 'base_link'
+
+        state_msg.flight_mode = self.backend.flight_mode
+
+        # No real flight controller is connected in mock mode
+        state_msg.armed = False
+        state_msg.connected = False
+
+        # Convert backend Euler angles (radians) to quaternion
+        cr = math.cos(roll * 0.5)
+        sr = math.sin(roll * 0.5)
+        cp = math.cos(pitch * 0.5)
+        sp = math.sin(pitch * 0.5)
+        cy = math.cos(yaw * 0.5)
+        sy = math.sin(yaw * 0.5)
+
+        state_msg.orientation.x = sr * cp * cy - cr * sp * sy
+        state_msg.orientation.y = cr * sp * cy + sr * cp * sy
+        state_msg.orientation.z = cr * cp * sy - sr * sp * cy
+        state_msg.orientation.w = cr * cp * cy + sr * sp * sy
+
+        # Battery data is unavailable in the mock backend
+        state_msg.battery_remaining_pct = float('nan')
+
+        self.drone_state_publisher.publish(state_msg)
 
 
 def main(args=None):
