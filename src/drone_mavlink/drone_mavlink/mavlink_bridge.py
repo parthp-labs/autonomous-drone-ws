@@ -1,7 +1,5 @@
 import rclpy
 from rclpy.node import Node
-from geometry_msgs.msg import TwistStamped, Vector3Stamped
-from std_msgs.msg import String
 
 from rclpy.qos import (
     QoSProfile,
@@ -14,21 +12,35 @@ from rclpy.clock_type import ClockType
 
 import math
 
-from .mock_backend import MockFlightController
-
+from geometry_msgs.msg import TwistStamped, Vector3Stamped
+from std_msgs.msg import String
 from drone_interfaces.msg import DroneState
+
+from .mavlink_backend import MavlinkBackend
 
 
 class MavlinkBridge(Node):
     def __init__(self):
         super().__init__('mavlink_bridge')
-        self.backend = MockFlightController()
 
-        # Creating a monotonic clock
-        self.steady_clock = Clock(clock_type=ClockType.STEADY_TIME)
+        # MAVLink connection configuration
+        self.declare_parameter("connection_string", "udpin:127.0.0.1:14551")
+        connection_string = self.get_parameter('connection_string').value
 
-        # Watchdog timer
+        # MAVLink telemetry backend
+        self.mavlink_backend = MavlinkBackend(connection_string)
+
+        self.get_logger().info(f'Connecting to ArduPilot: {connection_string}')
+
+        if not self.mavlink_backend.connect(timeout=10):
+            raise RuntimeError("Failed to receive ArduPilot heartbeat")
+
+        self.get_logger().info(
+            f"Connected to ArduPilot | Mode: " f"{self.mavlink_backend.flight_mode}")
+
+        # Monotonic clock for watchdog timer
         self.declare_parameter('command_timeout_sec', 0.5)
+        self.steady_clock = Clock(clock_type=ClockType.STEADY_TIME)
         self.command_timeout_sec = float(
             self.get_parameter('command_timeout_sec').value)
 
@@ -80,7 +92,7 @@ class MavlinkBridge(Node):
 
         self.telemetry_timer = self.create_timer(
             0.1,
-            self.publish_mock_telemetry,
+            self.publish_telemetry,
         )
 
     def cmd_vel_callback(self, msg: TwistStamped):
@@ -110,8 +122,8 @@ class MavlinkBridge(Node):
         self.last_valid_command_time = self.steady_clock.now()
         self.watchdog_expired = False
 
-        self.backend.accept_velocity(command_values)
-
+        self.get_logger().warning(
+            'Navigation command received but forwarding is disabled. ''Command discarded.')
         self.get_logger().info(
             f'Command received | '
             f'Frame: {msg.header.frame_id} | '
@@ -134,19 +146,18 @@ class MavlinkBridge(Node):
 
         if elapsed.nanoseconds > self.command_timeout_sec * 1e9:
             self.watchdog_expired = True
-            self.backend.stop()
 
-            self.get_logger().warning(
-                f'Command watchdog expired after '
-                f'{elapsed.nanoseconds / 1e9:.3f} seconds'
-            )
             self.get_logger().info(
-                'Mock backend stopped; velocity setpoint cleared'
-            )
+                'Navigation command stream timed out. ''No command was sent to ArduPilot.')
+            self.get_logger().warning(
+                f'Command watchdog expired after 'f'{elapsed.nanoseconds / 1e9:.3f} seconds')
 
-    def publish_mock_telemetry(self):
-        # Read attitude from backend
-        roll, pitch, yaw = self.backend.attitude_rpy
+    def publish_telemetry(self):
+        # Read available MAVLink messages
+        self.mavlink_backend.read_telemetry()
+
+        # Attitude publisher
+        roll, pitch, yaw = self.mavlink_backend.attitude_rpy
 
         attitude_msg = Vector3Stamped()
         attitude_msg.header.stamp = self.get_clock().now().to_msg()
@@ -158,23 +169,20 @@ class MavlinkBridge(Node):
 
         self.attitude_publisher.publish(attitude_msg)
 
-        # Clearly identify this as mock flight-mode data
+        # Flight mode publisher
         flight_mode_msg = String()
-        flight_mode_msg.data = self.backend.flight_mode
-
+        flight_mode_msg.data = self.mavlink_backend.flight_mode
         self.flight_mode_publisher.publish(flight_mode_msg)
 
-        # Publish complete mock drone state
+        # Complete drone state publisher
         state_msg = DroneState()
 
         state_msg.header.stamp = self.get_clock().now().to_msg()
         state_msg.header.frame_id = 'base_link'
 
-        state_msg.flight_mode = self.backend.flight_mode
-
-        # No real flight controller is connected in mock mode
-        state_msg.armed = False
-        state_msg.connected = False
+        state_msg.flight_mode = self.mavlink_backend.flight_mode
+        state_msg.armed = self.mavlink_backend.armed
+        state_msg.connected = self.mavlink_backend.connected
 
         # Convert backend Euler angles (radians) to quaternion
         cr = math.cos(roll * 0.5)
@@ -189,8 +197,8 @@ class MavlinkBridge(Node):
         state_msg.orientation.z = cr * cp * sy - sr * sp * cy
         state_msg.orientation.w = cr * cp * cy + sr * sp * sy
 
-        # Battery data is unavailable in the mock backend
-        state_msg.battery_remaining_pct = float('nan')
+        # Battery percentage received from MAVLink
+        state_msg.battery_remaining_pct = self.mavlink_backend.battery_remaining_pct
 
         self.drone_state_publisher.publish(state_msg)
 
