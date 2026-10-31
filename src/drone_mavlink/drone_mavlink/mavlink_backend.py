@@ -1,5 +1,5 @@
 import math
-
+import time
 from pymavlink import mavutil
 
 
@@ -14,6 +14,9 @@ class MavlinkBackend:
         self.armed = False
         self.connected = False
         self.battery_remaining_pct = float('nan')
+
+        self.last_heartbeat_time = None
+        self.heartbeat_timeout_sec = 3.0
 
     def connect(self, timeout=10):
         heartbeat = self.connection.wait_heartbeat(timeout=timeout)
@@ -35,6 +38,8 @@ class MavlinkBackend:
             ],
             blocking=False,
         )
+
+        self._check_heartbeat_timeout()
 
         if message is None:
             return
@@ -63,11 +68,22 @@ class MavlinkBackend:
                 self.battery_remaining_pct = float(remaining)
 
     def _update_heartbeat(self, heartbeat):
+        self.last_heartbeat_time = time.monotonic()
         self.connected = True
         self.armed = bool(
             heartbeat.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED
         )
         self.flight_mode = mavutil.mode_string_v10(heartbeat)
+
+    def _check_heartbeat_timeout(self):
+        if self.last_heartbeat_time is None:
+            self.connected = False
+            return
+
+        elapsed = time.monotonic() - self.last_heartbeat_time
+
+        if elapsed > self.heartbeat_timeout_sec:
+            self.connected = False
 
     def close(self):
         self.connected = False
