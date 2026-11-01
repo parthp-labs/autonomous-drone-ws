@@ -16,7 +16,7 @@ from geometry_msgs.msg import TwistStamped, Vector3Stamped
 from std_msgs.msg import String
 from drone_interfaces.msg import DroneState
 
-from .mavlink_backend import MavlinkBackend
+from .mavlink_backend import MavlinkBackend, flu_to_frd_velocity
 
 
 class MavlinkBridge(Node):
@@ -26,6 +26,10 @@ class MavlinkBridge(Node):
         # MAVLink connection configuration
         self.declare_parameter("connection_string", "udpin:127.0.0.1:14551")
         connection_string = self.get_parameter('connection_string').value
+
+        self.declare_parameter('enable_velocity_commands', False)
+
+        self.command_disabled_warning_logged = False
 
         # MAVLink telemetry backend
         self.mavlink_backend = MavlinkBackend(connection_string)
@@ -46,6 +50,7 @@ class MavlinkBridge(Node):
 
         self.last_valid_command_time = None
         self.watchdog_expired = False
+        self.brake_mode_confirmed = False
 
         self.get_logger().info('MAVLink bridge node initialized')
 
@@ -103,6 +108,12 @@ class MavlinkBridge(Node):
             )
             return
 
+        # Ignoring commands once watchdog expires
+        if self.watchdog_expired:
+            self.get_logger().warning(
+                'Velocity command rejected: watchdog expired; ''explicit recovery is required.')
+            return
+
         # Validating velocity values
         command_values = (
             msg.twist.linear.x,
@@ -119,27 +130,35 @@ class MavlinkBridge(Node):
             )
             return
 
-        self.last_valid_command_time = self.steady_clock.now()
-        self.watchdog_expired = False
+        # Command transmission disabled by default
+        if not self.get_parameter('enable_velocity_commands').value:
+            if not self.command_disabled_warning_logged:
+                self.get_logger().warning(
+                    'Velocity command transmission is disabled.'
+                )
+                self.command_disabled_warning_logged = True
+            return
 
-        self.get_logger().warning(
-            'Navigation command received but forwarding is disabled. ''Command discarded.')
-        self.get_logger().info(
-            f'Command received | '
-            f'Frame: {msg.header.frame_id} | '
-            f'Linear: ({msg.twist.linear.x:.2f}, '
-            f'{msg.twist.linear.y:.2f}, '
-            f'{msg.twist.linear.z:.2f}) | '
-            f'Angular: ({msg.twist.angular.x:.2f}, '
-            f'{msg.twist.angular.y:.2f}, '
-            f'{msg.twist.angular.z:.2f})'
-        )
+        # Convert ROS FLU command to ArduPilot FRD
+        try:
+            vx, vy, vz, yaw_rate = flu_to_frd_velocity(command_values)
+            self.mavlink_backend.send_velocity_setpoint(vx, vy, vz, yaw_rate)
+        except (ValueError, RuntimeError) as exc:
+            self.get_logger().warning(f'Velocity command rejected: {exc}')
+            return
+
+        # Update watchdog only after successful transmission
+        self.last_valid_command_time = self.steady_clock.now()
 
     def watchdog_callback(self):
         if self.last_valid_command_time is None:
             return
 
         if self.watchdog_expired:
+            if self.mavlink_backend.flight_mode == 'BRAKE':
+                if not self.brake_mode_confirmed:
+                    self.brake_mode_confirmed = True
+                    self.get_logger().warning('Failsafe confirmed: ArduPilot is in BRAKE mode.')
             return
 
         elapsed = (self.steady_clock.now() - self.last_valid_command_time)
@@ -148,9 +167,15 @@ class MavlinkBridge(Node):
             self.watchdog_expired = True
 
             self.get_logger().info(
-                'Navigation command stream timed out. ''No command was sent to ArduPilot.')
+                'Navigation command stream timed out; velocity commands are now blocked.')
             self.get_logger().warning(
                 f'Command watchdog expired after 'f'{elapsed.nanoseconds / 1e9:.3f} seconds')
+
+            try:
+                self.mavlink_backend.request_flight_mode('BRAKE')
+                self.get_logger().warning('BRAKE mode requested; awaiting telemetry confirmation.')
+            except (RuntimeError, ValueError) as exc:
+                self.get_logger().error(f'Failed to request BRAKE mode: {exc}')
 
     def publish_telemetry(self):
         # Read available MAVLink messages

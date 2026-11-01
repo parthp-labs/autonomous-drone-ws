@@ -3,6 +3,40 @@ import time
 from pymavlink import mavutil
 
 
+def flu_to_frd_velocity(command_values):
+    """
+    Convert ROS 2 FLU Twist command into ArduPilot FRD setpoint.
+
+    Input:
+        (linear_x, linear_y, linear_z, angular_x, angular_y, angular_z)
+    Output:
+        (vx, vy, vz, yaw_rate) in FRD
+    """
+
+    if len(command_values) != 6:
+        raise ValueError("Expected six Twist components")
+
+    if not all(math.isfinite(v) for v in command_values):
+        raise ValueError("Velocity components must be finite")
+
+    vx, vy, vz, roll_rate, pitch_rate, yaw_rate = command_values
+
+    # SET_POSITION_TARGET_LOCAL_NED supports yaw rate,
+    # not independent roll and pitch rates.
+    if not math.isclose(roll_rate, 0.0, abs_tol=1e-9):
+        raise ValueError("Roll rate commands are unsupported")
+
+    if not math.isclose(pitch_rate, 0.0, abs_tol=1e-9):
+        raise ValueError("Pitch rate commands are unsupported")
+
+    return (
+        vx,        # Forward
+        -vy,       # Left -> Right
+        -vz,       # Up -> Down
+        -yaw_rate  # ROS CCW -> MAVLink clockwise
+    )
+
+
 class MavlinkBackend:
     """Receive telemetry from an ArduPilot MAVLink connection."""
 
@@ -84,6 +118,48 @@ class MavlinkBackend:
 
         if elapsed > self.heartbeat_timeout_sec:
             self.connected = False
+
+    def send_velocity_setpoint(self, vx, vy, vz, yaw_rate):
+        # Safety checks
+        if not self.connected:
+            raise RuntimeError("MAVLink vehicle is disconnected")
+
+        if not self.armed:
+            raise RuntimeError("Vehicle must be armed")
+
+        if self.flight_mode != 'GUIDED':
+            raise RuntimeError("Vehicle must be in GUIDED mode")
+
+        values = (vx, vy, vz, yaw_rate)
+
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("Setpoint values must be finite")
+
+        # Send velocity setpoint
+        self.connection.mav.set_position_target_local_ned_send(
+            int(time.monotonic() * 1000) & 0xFFFFFFFF,
+            self.connection.target_system,
+            self.connection.target_component,
+            mavutil.mavlink.MAV_FRAME_BODY_OFFSET_NED,
+            0x05C7,
+            0.0, 0.0, 0.0,       # Position: ignored
+            vx, vy, vz,          # Velocity: enabled
+            0.0, 0.0, 0.0,       # Acceleration: ignored
+            0.0,                 # Yaw: ignored
+            yaw_rate             # Yaw rate: enabled
+        )
+
+    def request_flight_mode(self, mode):
+        """Request an ArduCopter flight-mode change."""
+        if not self.connected:
+            raise RuntimeError("MAVLink vehicle is disconnected")
+
+        mode_mapping = mavutil.mode_mapping_acm
+
+        if mode not in mode_mapping.values():
+            raise ValueError(f"Unsupported ArduCopter mode: {mode}")
+
+        self.connection.set_mode_apm(mode)
 
     def close(self):
         self.connected = False
