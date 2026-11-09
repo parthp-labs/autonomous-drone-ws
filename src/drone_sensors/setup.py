@@ -24,6 +24,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'camera_driver = drone_sensors.camera_driver:main',
         ],
     },
 )
