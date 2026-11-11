@@ -1,0 +1,73 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ==================================================================== -->
+  <!-- Parameterized Mass Properties (CAD Estimates & Unverified Placeholders) -->
+  <!-- Total Configured URDF Mass: 2.505 kg                                 -->
+  <!--   Airframe/Propulsion/Payload estimates: 2.368 kg                    -->
+  <!--   Sensor placeholders (camera + LiDAR):  0.137 kg                    -->
+  <!-- Update these values when physical scale measurements are made.       -->
+  <!-- ==================================================================== -->
+  <xacro:property name="mass_base_airframe"  value="1.000" /> <!-- Central chassis plates, 4 arms, 16 ducts, standoffs -->
+  <xacro:property name="mass_landing_gear"   value="0.180" /> <!-- 4 Landing struts and footpads -->
+  <xacro:property name="mass_battery"        value="0.650" /> <!-- 4S/6S LiPo battery pack -->
+  <xacro:property name="mass_payload"        value="0.150" /> <!-- Front sensor/camera gimbal assembly -->
+  <xacro:property name="mass_motor"          value="0.080" /> <!-- Per brushless motor (4x = 0.320 kg) -->
+  <xacro:property name="mass_propeller"      value="0.017" /> <!-- Per 2-blade propeller (4x = 0.068 kg) -->
+
+  <!-- ================================================================== -->
+  <!-- Sensor Mass Properties (UNVERIFIED PLACEHOLDERS)                     -->
+  <!-- Neither sensor has a physically weighed mass measurement yet.       -->
+  <!-- Dimensions are CAD-derived; masses below are placeholders only      -->
+  <!-- (typical reference values) until measured on a scale.               -->
+  <!-- ================================================================== -->
+  <xacro:property name="mass_camera"         value="0.090" /> <!-- PLACEHOLDER: Unweighed USB webcam (~90g typical reference) -->
+  <xacro:property name="mass_lidar"          value="0.047" /> <!-- PLACEHOLDER: Unweighed YDLIDAR T-mini Plus (~47g datasheet nominal) -->
+
+  <!-- ================================================================== -->
+  <!-- Sensor Mass Properties (UNVERIFIED PLACEHOLDERS)                     -->
+  <!-- Neither sensor has a physically weighed mass measurement yet.       -->
+  <!-- Dimensions are CAD-derived; masses below are placeholders only      -->
+  <!-- (typical reference values) until measured on a scale.               -->
+  <!-- ================================================================== -->
+  <xacro:property name="mass_camera"         value="0.090" /> <!-- PLACEHOLDER: Unweighed USB webcam (~90g typical reference) -->
+  <xacro:property name="mass_lidar"          value="0.047" /> <!-- PLACEHOLDER: Unweighed YDLIDAR T-mini Plus (~47g datasheet nominal) -->
+
+  <!-- ==================================================================== -->
+  <!-- Standard Inertial Calculation Macros with Explicit Origin Support     -->
+  <!-- ==================================================================== -->
+
+  <!-- Solid Box Inertia: width (x), depth (y), height (z), and center-of-mass origin -->
+  <xacro:macro name="box_inertia" params="m x y z xyz:='0 0 0' rpy:='0 0 0'">
+    <inertial>
+      <origin xyz="${xyz}" rpy="${rpy}" />
+      <mass value="${m}" />
+      <inertia ixx="${(1/12) * m * (y*y + z*z)}" ixy="0.0" ixz="0.0"
+               iyy="${(1/12) * m * (x*x + z*z)}" iyz="0.0"
+               izz="${(1/12) * m * (x*x + y*y)}" />
+    </inertial>
+  </xacro:macro>
+
+  <!-- Solid Cylinder Inertia aligned along Z-axis: radius (r), height (h), and origin -->
+  <xacro:macro name="cylinder_inertia" params="m r h xyz:='0 0 0' rpy:='0 0 0'">
+    <inertial>
+      <origin xyz="${xyz}" rpy="${rpy}" />
+      <mass value="${m}" />
+      <inertia ixx="${(1/12) * m * (3*r*r + h*h)}" ixy="0.0" ixz="0.0"
+               iyy="${(1/12) * m * (3*r*r + h*h)}" iyz="0.0"
+               izz="${(1/2) * m * r*r}" />
+    </inertial>
+  </xacro:macro>
+
+  <!-- Custom Inertia Tensor Macro for CAD-derived arbitrary / orientation-specific tensors -->
+  <xacro:macro name="custom_inertia" params="m ixx iyy izz ixy:=0.0 ixz:=0.0 iyz:=0.0 xyz:='0 0 0' rpy:='0 0 0'">
+    <inertial>
+      <origin xyz="${xyz}" rpy="${rpy}" />
+      <mass value="${m}" />
+      <inertia ixx="${ixx}" ixy="${ixy}" ixz="${ixz}"
+               iyy="${iyy}" iyz="${iyz}"
+               izz="${izz}" />
+    </inertial>
+  </xacro:macro>
+
+</robot>

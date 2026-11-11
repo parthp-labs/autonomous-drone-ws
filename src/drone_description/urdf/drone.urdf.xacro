@@ -1,0 +1,411 @@
+<?xml version="1.0"?>
+<robot name="nidar_drone" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ==================================================================== -->
+  <!-- NIDAR Ducted Quadcopter Robot Description                            -->
+  <!-- Framework: ROS 2 Humble / REP-103 FLU Convention                     -->
+  <!-- Coordinate Alignment: +X = Forward, +Y = Left, +Z = Up              -->
+  <!-- ==================================================================== -->
+
+  <!-- Include Sub-Xacros -->
+  <xacro:include filename="$(find drone_description)/urdf/materials.xacro" />
+  <xacro:include filename="$(find drone_description)/urdf/inertials.xacro" />
+  <xacro:include filename="$(find drone_description)/urdf/components.xacro" />
+
+  <!-- Collision geometry selection: set true to use decimated STL mesh collision -->
+  <xacro:arg name="use_mesh_collision" default="false" />
+  <xacro:property name="use_mesh_collision" value="$(arg use_mesh_collision)" />
+
+  <!-- Motor Rotation Direction Configuration (PX4 Quad X standard) -->
+  <!-- 1 = CCW (Counter-Clockwise), -1 = CW (Clockwise) viewed from above (looking down -Z) -->
+  <xacro:property name="m1_dir" value="1" />   <!-- M1: Front-Right (+X, -Y) - CCW -->
+  <xacro:property name="m2_dir" value="1" />   <!-- M2: Rear-Left   (-X, +Y) - CCW -->
+  <xacro:property name="m3_dir" value="-1" />  <!-- M3: Front-Left  (+X, +Y) - CW  -->
+  <xacro:property name="m4_dir" value="-1" />  <!-- M4: Rear-Right  (-X, -Y) - CW  -->
+
+
+  <!-- ==================================================================== -->
+  <!-- 2. BASE LINK (Central airframe, carbon chassis plates, arms & ducts) -->
+  <!-- ==================================================================== -->
+  <link name="base_link">
+    <!-- Visual Model: Integrated Airframe Mesh (Chassis, Arms, 16 Ducts, Standoffs) -->
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://drone_description/meshes/visual/base_link.stl" scale="1 1 1" />
+      </geometry>
+      <material name="carbon_fiber" />
+    </visual>
+
+    <!-- Collision Geometry -->
+    <xacro:if value="${use_mesh_collision}">
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://drone_description/meshes/collision/base_link.stl" scale="1 1 1" />
+        </geometry>
+      </collision>
+    </xacro:if>
+    <xacro:unless value="${use_mesh_collision}">
+      <!-- Fast Primitive Collision: Central Core Box -->
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <box size="0.180 0.150 0.042" />
+        </geometry>
+      </collision>
+      <!-- 4 Diagonal Arm Beams -->
+      <collision>
+        <origin xyz="0.0725 -0.0725 0.028" rpy="0 0 -0.7854" />
+        <geometry>
+          <box size="0.190 0.045 0.016" />
+        </geometry>
+      </collision>
+      <collision>
+        <origin xyz="-0.0725 0.0725 0.028" rpy="0 0 -0.7854" />
+        <geometry>
+          <box size="0.190 0.045 0.016" />
+        </geometry>
+      </collision>
+      <collision>
+        <origin xyz="0.0725 0.0725 0.028" rpy="0 0 0.7854" />
+        <geometry>
+          <box size="0.190 0.045 0.016" />
+        </geometry>
+      </collision>
+      <collision>
+        <origin xyz="-0.0725 -0.0725 0.028" rpy="0 0 0.7854" />
+        <geometry>
+          <box size="0.190 0.045 0.016" />
+        </geometry>
+      </collision>
+
+      <!-- 4 Hollow Annular Protective Ducts (R_in = 0.132m, R_out = 0.142m) -->
+      <!-- Clean 4.5mm clearance around spinning propellers (R_prop = 0.1275m) with ZERO overlap -->
+      <xacro:annular_duct_collision x="0.145" y="-0.145" z="0.046" />
+      <xacro:annular_duct_collision x="-0.145" y="0.145" z="0.046" />
+      <xacro:annular_duct_collision x="0.145" y="0.145" z="0.046" />
+      <xacro:annular_duct_collision x="-0.145" y="-0.145" z="0.046" />
+    </xacro:unless>
+
+    <!-- Airframe Inertia with CAD-derived Center-of-Mass Origin (Z = +0.0310m) -->
+    <xacro:box_inertia m="${mass_base_airframe}" x="0.574" y="0.574" z="0.197" xyz="0.0 0.0 0.0310" />
+  </link>
+
+  <!-- ==================================================================== -->
+  <!-- 3. LANDING GEAR (4 Structural struts, brackets and ground footpads)   -->
+  <!-- ==================================================================== -->
+  <joint name="landing_gear_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="landing_gear_link" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+  </joint>
+
+  <link name="landing_gear_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://drone_description/meshes/visual/landing_gear.stl" scale="1 1 1" />
+      </geometry>
+      <material name="landing_gear_mat" />
+    </visual>
+    <collision>
+      <origin xyz="0.0098 0 -0.0672" rpy="0 0 0" />
+      <geometry>
+        <box size="0.176 0.144 0.123" />
+      </geometry>
+    </collision>
+    <!-- Actual CAD-derived Center-of-Mass: (0.0098, 0.0, -0.0672)m -->
+    <xacro:box_inertia m="${mass_landing_gear}" x="0.176" y="0.144" z="0.123"
+      xyz="0.0098 0.0 -0.0672" />
+  </link>
+
+  <!-- ==================================================================== -->
+  <!-- 4. BATTERY PACK (Underslung LiPo Pack, Tray Plate & Hangar Rails)     -->
+  <!-- ==================================================================== -->
+  <joint name="battery_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="battery_link" />
+    <origin xyz="0 0 -0.0525" rpy="0 0 0" />
+  </joint>
+
+  <link name="battery_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://drone_description/meshes/visual/battery.stl" scale="1 1 1" />
+      </geometry>
+      <material name="battery_casing" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.180 0.060 0.050" />
+      </geometry>
+    </collision>
+    <xacro:box_inertia m="${mass_battery}" x="0.180" y="0.060" z="0.050" xyz="0.0 0.0 0.0" />
+  </link>
+
+  <!-- ==================================================================== -->
+  <!-- 5. FORWARD PAYLOAD / SENSOR MOUNT BRACKET (+X Forward)                -->
+  <!-- ==================================================================== -->
+  <joint name="payload_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="payload_link" />
+    <origin xyz="0.105 0 -0.01975" rpy="0 0 0" />
+  </joint>
+
+  <link name="payload_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://drone_description/meshes/visual/payload.stl" scale="1 1 1" />
+      </geometry>
+      <material name="payload_mount" />
+    </visual>
+    <collision>
+      <origin xyz="-0.0062 0 -0.0052" rpy="0 0 0" />
+      <geometry>
+        <box size="0.050 0.080 0.050" />
+      </geometry>
+    </collision>
+    <!-- Actual CAD-derived Center-of-Mass in local frame: (-0.0062, 0.0, -0.0052)m -->
+    <xacro:box_inertia m="${mass_payload}" x="0.050" y="0.080" z="0.050" xyz="-0.0062 0.0 -0.0052" />
+  </link>
+
+  <!-- ==================================================================== -->
+  <!-- 5b. RGB USB WEBCAM (Extracted from CAD, Forward-Looking on Bracket)  -->
+  <!-- ==================================================================== -->
+  <!-- Derived directly from CAD/STL geometry (416 tris removed from        -->
+  <!-- payload.stl into visual/camera.stl so zero geometry is duplicated):  -->
+  <!--   In base_link frame:                                                -->
+  <!--     Housing: X=[0.0905, 0.1195], Y=[-0.035, 0.035], Z=[-0.0325, 0.0125] m -->
+  <!--     Lens:    X=[0.1195, 0.1255], R=0.012 m centered at Y=0, Z=-0.0100 m -->
+  <!--   In parent payload_link frame (origin at 0.105, 0, -0.01975 in base_link): -->
+  <!--     camera_link origin: xyz="0.0 0.0 0.00975" rpy="0 0 0"            -->
+  <!--     (housing center X and exact optical lens axis Y=0, Z=-0.0100m)   -->
+  <!--                                                                      -->
+  <!-- Mass/Inertia: UNVERIFIED PLACEHOLDER (not physically weighed).       -->
+  <!-- ==================================================================== -->
+  <joint name="camera_joint" type="fixed">
+    <parent link="payload_link" />
+    <child link="camera_link" />
+    <origin xyz="0.0 0.0 0.00975" rpy="0 0 0" />
+  </joint>
+
+  <link name="camera_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://drone_description/meshes/visual/camera.stl" scale="1 1 1" />
+      </geometry>
+      <material name="camera_body" />
+    </visual>
+    <xacro:if value="${use_mesh_collision}">
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://drone_description/meshes/collision/camera.stl" scale="1 1 1" />
+        </geometry>
+      </collision>
+    </xacro:if>
+    <xacro:unless value="${use_mesh_collision}">
+      <!-- Bounding box of CAD camera + protruding lens: 35 x 70 x 45 mm -->
+      <collision>
+        <origin xyz="0.003 0 0" rpy="0 0 0" />
+        <geometry>
+          <box size="0.035 0.070 0.045" />
+        </geometry>
+      </collision>
+    </xacro:unless>
+    <!-- PLACEHOLDER inertia (unweighed mass; CAD bounding dimensions 35x70x45mm) -->
+    <xacro:box_inertia m="${mass_camera}" x="0.035" y="0.070" z="0.045" xyz="0.003 0.0 0.0" />
+  </link>
+
+  <!-- Camera Optical Frame (REP-103 optical frame convention) -->
+  <!-- Origin placed at the CAD front lens face (+0.0205m along +X).      -->
+  <!-- Body FLU (+X forward, +Y left, +Z up) -> Optical (+Z fwd, +X right, +Y down) -->
+  <!-- Rotation: rpy = (-pi/2, 0, -pi/2)                                   -->
+  <joint name="camera_optical_joint" type="fixed">
+    <parent link="camera_link" />
+    <child link="camera_optical_frame" />
+    <origin xyz="0.0205 0 0" rpy="-1.57079632679 0 -1.57079632679" />
+  </joint>
+
+  <link name="camera_optical_frame" />
+
+  <!-- ==================================================================== -->
+  <!-- 5c. YDLIDAR Mini Plus 2D LiDAR (Extracted from CAD, Top-Mounted)     -->
+  <!-- ==================================================================== -->
+  <!-- Derived directly from CAD/STL geometry (372 tris removed from        -->
+  <!-- base_link.stl into visual/lidar.stl so zero geometry is duplicated): -->
+  <!--   In base_link frame:                                                -->
+  <!--     Square base:    X=[-0.0595, -0.0205], Y=[-0.0195, 0.0195],       -->
+  <!--                     Z=[0.1300, 0.1390] m (mounted flush on top plate)-->
+  <!--     Optical turret: R=0.0194m, Z=[0.1390, 0.1640] m (height 25mm)    -->
+  <!--     Total height:   34.0 mm (39.0 x 39.0 x 34.0 mm envelope)         -->
+  <!--   lidar_link origin:                                                 -->
+  <!--     Centered at XY turret axis (-0.040, 0.0) and optical turret      -->
+  <!--     mid-plane Z = +0.1515 m (+21.5mm above mounting base Z=0.130m).  -->
+  <!--     Scan plane lies in lidar_link XY plane (horizontal, +Z axis up,  -->
+  <!--     0 deg ray forward along +X).                                     -->
+  <!--                                                                      -->
+  <!-- Mass/Inertia: UNVERIFIED PLACEHOLDER (not physically weighed).       -->
+  <!-- ==================================================================== -->
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="lidar_link" />
+    <origin xyz="-0.040 0 0.1515" rpy="0 0 0" />
+  </joint>
+
+  <link name="lidar_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://drone_description/meshes/visual/lidar.stl" scale="1 1 1" />
+      </geometry>
+      <material name="lidar_body" />
+    </visual>
+    <xacro:if value="${use_mesh_collision}">
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://drone_description/meshes/collision/lidar.stl" scale="1 1 1" />
+        </geometry>
+      </collision>
+    </xacro:if>
+    <xacro:unless value="${use_mesh_collision}">
+      <!-- Simplified bounding cylinder: R=19.5mm, H=34mm centered at Z=-4.5mm -->
+      <collision>
+        <origin xyz="0 0 -0.0045" rpy="0 0 0" />
+        <geometry>
+          <cylinder radius="0.0195" length="0.034" />
+        </geometry>
+      </collision>
+    </xacro:unless>
+    <!-- PLACEHOLDER inertia (unweighed mass; CAD bounding cylinder R=19.5mm, H=34mm) -->
+    <xacro:cylinder_inertia m="${mass_lidar}" r="0.0195" h="0.034" xyz="0.0 0.0 -0.0045" />
+  </link>
+
+  <!-- LiDAR measurement frame -->
+  <joint name="laser_frame_joint" type="fixed">
+    <parent link="lidar_link" />
+    <child link="laser_frame" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+  </joint>
+
+  <link name="laser_frame" />
+
+  <!-- ==================================================================== -->
+  <!-- 5b. RGB USB WEBCAM (Extracted from CAD, Forward-Looking on Bracket)  -->
+  <!-- ==================================================================== -->
+  <!-- Derived directly from CAD/STL geometry (416 tris removed from        -->
+  <!-- payload.stl into visual/camera.stl so zero geometry is duplicated):  -->
+  <!--   In base_link frame:                                                -->
+  <!--     Housing: X=[0.0905, 0.1195], Y=[-0.035, 0.035], Z=[-0.0325, 0.0125] m -->
+  <!--     Lens:    X=[0.1195, 0.1255], R=0.012 m centered at Y=0, Z=-0.0100 m -->
+  <!--   In parent payload_link frame (origin at 0.105, 0, -0.01975 in base_link): -->
+  <!--     camera_link origin: xyz="0.0 0.0 0.00975" rpy="0 0 0"            -->
+  <!--     (housing center X and exact optical lens axis Y=0, Z=-0.0100m)   -->
+  <!--                                                                      -->
+  <!-- Mass/Inertia: UNVERIFIED PLACEHOLDER (not physically weighed).       -->
+  <!-- ==================================================================== -->
+
+
+  <!-- Camera Optical Frame (REP-103 optical frame convention) -->
+  <!-- Origin placed at the CAD front lens face (+0.0205m along +X).      -->
+  <!-- Body FLU (+X forward, +Y left, +Z up) -> Optical (+Z fwd, +X right, +Y down) -->
+  <!-- Rotation: rpy = (-pi/2, 0, -pi/2)                                   -->
+
+
+  <!-- ==================================================================== -->
+  <!-- 5c. YDLIDAR Mini Plus 2D LiDAR (Extracted from CAD, Top-Mounted)     -->
+  <!-- ==================================================================== -->
+  <!-- Derived directly from CAD/STL geometry (372 tris removed from        -->
+  <!-- base_link.stl into visual/lidar.stl so zero geometry is duplicated): -->
+  <!--   In base_link frame:                                                -->
+  <!--     Square base:    X=[-0.0595, -0.0205], Y=[-0.0195, 0.0195],       -->
+  <!--                     Z=[0.1300, 0.1390] m (mounted flush on top plate)-->
+  <!--     Optical turret: R=0.0194m, Z=[0.1390, 0.1640] m (height 25mm)    -->
+  <!--     Total height:   34.0 mm (39.0 x 39.0 x 34.0 mm envelope)         -->
+  <!--   lidar_link origin:                                                 -->
+  <!--     Centered at XY turret axis (-0.040, 0.0) and optical turret      -->
+  <!--     mid-plane Z = +0.1515 m (+21.5mm above mounting base Z=0.130m).  -->
+  <!--     Scan plane lies in lidar_link XY plane (horizontal, +Z axis up,  -->
+  <!--     0 deg ray forward along +X).                                     -->
+  <!--                                                                      -->
+  <!-- Mass/Inertia: UNVERIFIED PLACEHOLDER (not physically weighed).       -->
+  <!-- ==================================================================== -->
+
+
+  <!-- ==================================================================== -->
+  <!-- 6. FOUR MOTOR + PROPELLER PROPULSION ASSEMBLIES                      -->
+  <!-- Positions: (±0.145, ±0.145, 0.033) m | Wheelbase: 0.410 m             -->
+  <!-- Exact Orientation-Derived Propeller Inertial Tensors                 -->
+  <!-- ==================================================================== -->
+
+  <!-- Rotor 1: Front-Right (+X, -Y) | PX4: CCW | Major Span along Y -->
+  <xacro:motor_propeller_assembly
+    prefix="motor_1"
+    parent="base_link"
+    x="0.145"
+    y="-0.145"
+    z="0.033"
+    rotation_dir="${m1_dir}"
+    prop_material="prop_front_red"
+    motor_mesh="package://drone_description/meshes/visual/motor_1.stl"
+    prop_mesh="package://drone_description/meshes/visual/propeller_1.stl"
+    ixx="0.00006698"
+    iyy="0.00002340"
+    izz="0.00009020"
+    ixy="0.00003857" />
+
+  <!-- Rotor 2: Rear-Left (-X, +Y) | PX4: CCW | Major Span along Y -->
+  <xacro:motor_propeller_assembly
+    prefix="motor_2"
+    parent="base_link"
+    x="-0.145"
+    y="0.145"
+    z="0.033"
+    rotation_dir="${m2_dir}"
+    prop_material="prop_rear_black"
+    motor_mesh="package://drone_description/meshes/visual/motor_2.stl"
+    prop_mesh="package://drone_description/meshes/visual/propeller_2.stl"
+    ixx="0.00006698"
+    iyy="0.00002340"
+    izz="0.00009020"
+    ixy="0.00003857" />
+
+  <!-- Rotor 3: Front-Left (+X, +Y) | PX4: CW | Major Span along X -->
+  <xacro:motor_propeller_assembly
+    prefix="motor_3"
+    parent="base_link"
+    x="0.145"
+    y="0.145"
+    z="0.033"
+    rotation_dir="${m3_dir}"
+    prop_material="prop_front_red"
+    motor_mesh="package://drone_description/meshes/visual/motor_3.stl"
+    prop_mesh="package://drone_description/meshes/visual/propeller_3.stl"
+    ixx="0.00002347"
+    iyy="0.00006689"
+    izz="0.00009019"
+    ixy="-0.00003861" />
+
+  <!-- Rotor 4: Rear-Right (-X, -Y) | PX4: CW | Major Span along X -->
+  <xacro:motor_propeller_assembly
+    prefix="motor_4"
+    parent="base_link"
+    x="-0.145"
+    y="-0.145"
+    z="0.033"
+    rotation_dir="${m4_dir}"
+    prop_material="prop_rear_black"
+    motor_mesh="package://drone_description/meshes/visual/motor_4.stl"
+    prop_mesh="package://drone_description/meshes/visual/propeller_4.stl"
+    ixx="0.00002347"
+    iyy="0.00006689"
+    izz="0.00009019"
+    ixy="-0.00003861" />
+
+</robot>
