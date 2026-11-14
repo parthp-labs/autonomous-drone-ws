@@ -222,8 +222,23 @@ class MavlinkBridge(Node):
         state_msg.orientation.z = cr * cp * sy - sr * sp * cy
         state_msg.orientation.w = cr * cp * cy + sr * sp * sy
 
-        # Battery percentage received from MAVLink
-        state_msg.battery_remaining_pct = self.mavlink_backend.battery_remaining_pct
+        # Battery telemetry
+        state_msg.battery_remaining_pct = (
+            self.mavlink_backend.battery_remaining_pct)
+        state_msg.battery_voltage_v = (self.mavlink_backend.battery_voltage_v)
+        state_msg.battery_current_a = (self.mavlink_backend.battery_current_a)
+
+        # Local flight kinematics
+        state_msg.local_altitude_m = (self.mavlink_backend.local_altitude_m)
+        state_msg.horizontal_speed_mps = (
+            self.mavlink_backend.horizontal_speed_mps)
+        state_msg.vertical_speed_mps = (
+            self.mavlink_backend.vertical_speed_mps)
+
+        # Pre-arm checks
+        state_msg.arming_checks_status = (
+            self.mavlink_backend.arming_checks_status)
+        state_msg.prearm_message = (self.mavlink_backend.prearm_message)
 
         self.drone_state_publisher.publish(state_msg)
 
