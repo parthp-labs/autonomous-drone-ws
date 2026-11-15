@@ -48,6 +48,12 @@ def quaternion_to_euler(q):
     return roll, pitch, yaw
 
 
+def finite_or_none(value):
+    """Convert non-finite numeric values to JSON-compatible None."""
+    value = float(value)
+    return value if math.isfinite(value) else None
+
+
 class GCSBackend(Node):
 
     def __init__(self):
@@ -112,7 +118,19 @@ class GCSBackend(Node):
             },
             'mode': msg.flight_mode,
             'armed': bool(msg.armed),
-            'connected': bool(msg.connected)
+            'connected': bool(msg.connected),
+            # Battery details
+            'battery_voltage_v': finite_or_none(msg.battery_voltage_v),
+            'battery_current_a': finite_or_none(msg.battery_current_a),
+
+            # Local flight kinematics
+            'local_altitude_m': finite_or_none(msg.local_altitude_m),
+            'horizontal_speed_mps': finite_or_none(msg.horizontal_speed_mps),
+            'vertical_speed_mps': finite_or_none(msg.vertical_speed_mps),
+
+            # Arming checks
+            'arming_checks_status': int(msg.arming_checks_status),
+            'prearm_message': msg.prearm_message,
         }
 
         # Convert orientation.
