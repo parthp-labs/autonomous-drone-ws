@@ -84,131 +84,131 @@ class MavlinkBackend:
         return True
 
     def read_telemetry(self):
-        message = self.connection.recv_match(
-            type=[
-                'HEARTBEAT',
-                'ATTITUDE',
-                'SYS_STATUS',
-                'BATTERY_STATUS',
-                'LOCAL_POSITION_NED',
-                'STATUSTEXT',
-            ],
-            blocking=False,
-        )
+        while True:
+            message = self.connection.recv_match(
+                type=[
+                    'HEARTBEAT',
+                    'ATTITUDE',
+                    'SYS_STATUS',
+                    'BATTERY_STATUS',
+                    'LOCAL_POSITION_NED',
+                    'STATUSTEXT',
+                ],
+                blocking=False,
+            )
 
-        self._check_heartbeat_timeout()
+            if message is None:
+                break
 
-        if message is None:
-            return
+            message_type = message.get_type()
 
-        message_type = message.get_type()
+            if message_type == 'HEARTBEAT':
+                self._update_heartbeat(message)
+            elif message_type == 'ATTITUDE':
+                values = (message.roll, message.pitch, message.yaw)
 
-        if message_type == 'HEARTBEAT':
-            self._update_heartbeat(message)
+                if all(math.isfinite(value) for value in values):
+                    self.attitude_rpy = values
+            elif message_type == 'SYS_STATUS':
+                # Battery percentage
+                remaining = message.battery_remaining
 
-        elif message_type == 'ATTITUDE':
-            values = (message.roll, message.pitch, message.yaw)
+                if remaining >= 0:
+                    self.battery_remaining_pct = float(remaining)
 
-            if all(math.isfinite(value) for value in values):
-                self.attitude_rpy = values
+                # Use SYS_STATUS only as a fallback.
+                if not self.has_battery_status:
+                    voltage_mv = message.voltage_battery
 
-        elif message_type == 'SYS_STATUS':
-            # Battery percentage
-            remaining = message.battery_remaining
+                    # UINT16_MAX means voltage unavailable.
+                    if voltage_mv != 65535 and voltage_mv > 0:
+                        self.battery_voltage_v = voltage_mv / 1000.0
 
-            if remaining >= 0:
-                self.battery_remaining_pct = float(remaining)
+                    current_ca = message.current_battery
 
-            # Use SYS_STATUS only as a fallback.
-            if not self.has_battery_status:
-                voltage_mv = message.voltage_battery
+                    # -1 means current unavailable.
+                    if current_ca != -1:
+                        self.battery_current_a = current_ca / 100.0
 
-                # UINT16_MAX means voltage unavailable.
-                if voltage_mv != 65535 and voltage_mv > 0:
-                    self.battery_voltage_v = voltage_mv / 1000.0
+                # Pre-arm health status
+                prearm_mask = mavutil.mavlink.MAV_SYS_STATUS_PREARM_CHECK
 
+                checks_enabled = bool(
+                    message.onboard_control_sensors_enabled & prearm_mask)
+                checks_healthy = bool(
+                    message.onboard_control_sensors_health & prearm_mask)
+
+                if not checks_enabled:
+                    self.arming_checks_status = self.ARMING_CHECKS_UNKNOWN
+
+                elif checks_healthy:
+                    self.arming_checks_status = self.ARMING_CHECKS_OK
+
+                    # Clear previous failure when checks recover.
+                    self.prearm_message = ''
+
+                else:
+                    self.arming_checks_status = self.ARMING_CHECKS_FAILED
+            elif message_type == 'BATTERY_STATUS':
+                self.has_battery_status = True
+
+                # Battery percentage
+                remaining = message.battery_remaining
+
+                if remaining >= 0:
+                    self.battery_remaining_pct = float(remaining)
+
+                # Battery voltage
+                # Each valid cell voltage is reported in millivolts.
+                voltages_mv = [
+                    voltage
+                    for voltage in message.voltages
+                    if voltage != 65535
+                ]
+
+                if voltages_mv:
+                    self.battery_voltage_v = sum(voltages_mv) / 1000.0
+                else:
+                    self.battery_voltage_v = float('nan')
+
+                # Battery current in centiamperes.
                 current_ca = message.current_battery
 
-                # -1 means current unavailable.
                 if current_ca != -1:
                     self.battery_current_a = current_ca / 100.0
+                else:
+                    self.battery_current_a = float('nan')
+            elif message_type == 'STATUSTEXT':
+                raw_text = message.text
 
-            # Pre-arm health status
-            prearm_mask = mavutil.mavlink.MAV_SYS_STATUS_PREARM_CHECK
+                if isinstance(raw_text, bytes):
+                    text = raw_text.decode('utf-8', errors='replace')
+                else:
+                    text = str(raw_text)
 
-            checks_enabled = bool(
-                message.onboard_control_sensors_enabled & prearm_mask)
-            checks_healthy = bool(
-                message.onboard_control_sensors_health & prearm_mask)
+                text = text.split('\x00', 1)[0].strip()
 
-            if not checks_enabled:
-                self.arming_checks_status = self.ARMING_CHECKS_UNKNOWN
+                # Only retain ArduPilot pre-arm diagnostic messages.
+                if text.lower().startswith('prearm:'):
+                    self.prearm_message = text
+            elif message_type == 'LOCAL_POSITION_NED':
+                values = (message.x, message.y, message.z,
+                          message.vx, message.vy, message.vz)
 
-            elif checks_healthy:
-                self.arming_checks_status = self.ARMING_CHECKS_OK
+                if all(math.isfinite(value) for value in values):
+                    # NED -> positive-up altitude
+                    self.local_altitude_m = -message.z
 
-                # Clear previous failure when checks recover.
-                self.prearm_message = ''
+                    # Horizontal velocity magnitude
+                    self.horizontal_speed_mps = math.hypot(
+                        message.vx, message.vy)
 
-            else:
-                self.arming_checks_status = self.ARMING_CHECKS_FAILED
+                    # NED -> positive-up vertical velocity
+                    self.vertical_speed_mps = -message.vz
+                    self.last_local_position_time = time.monotonic()
 
-        elif message_type == 'BATTERY_STATUS':
-            self.has_battery_status = True
-
-            # Battery percentage
-            remaining = message.battery_remaining
-
-            if remaining >= 0:
-                self.battery_remaining_pct = float(remaining)
-
-            # Battery voltage
-            # Each valid cell voltage is reported in millivolts.
-            voltages_mv = [
-                voltage
-                for voltage in message.voltages
-                if voltage != 65535
-            ]
-
-            if voltages_mv:
-                self.battery_voltage_v = sum(voltages_mv) / 1000.0
-            else:
-                self.battery_voltage_v = float('nan')
-
-            # Battery current in centiamperes.
-            current_ca = message.current_battery
-
-            if current_ca != -1:
-                self.battery_current_a = current_ca / 100.0
-            else:
-                self.battery_current_a = float('nan')
-        elif message_type == 'STATUSTEXT':
-            raw_text = message.text
-
-            if isinstance(raw_text, bytes):
-                text = raw_text.decode('utf-8', errors='replace')
-            else:
-                text = str(raw_text)
-
-            text = text.split('\x00', 1)[0].strip()
-
-            # Only retain ArduPilot pre-arm diagnostic messages.
-            if text.lower().startswith('prearm:'):
-                self.prearm_message = text
-        elif message_type == 'LOCAL_POSITION_NED':
-            values = (message.x, message.y, message.z,
-                      message.vx, message.vy, message.vz)
-
-            if all(math.isfinite(value) for value in values):
-                # NED -> positive-up altitude
-                self.local_altitude_m = -message.z
-
-                # Horizontal velocity magnitude
-                self.horizontal_speed_mps = math.hypot(message.vx, message.vy)
-
-                # NED -> positive-up vertical velocity
-                self.vertical_speed_mps = -message.vz
-                self.last_local_position_time = time.monotonic()
+        # Check heartbeat freshness after processing the complete batch.
+        self._check_heartbeat_timeout()
 
     def _update_heartbeat(self, heartbeat):
         self.last_heartbeat_time = time.monotonic()
