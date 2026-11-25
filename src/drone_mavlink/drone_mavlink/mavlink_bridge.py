@@ -14,9 +14,10 @@ import math
 
 from geometry_msgs.msg import TwistStamped, Vector3Stamped
 from std_msgs.msg import String
-from drone_interfaces.msg import DroneState
+from drone_interfaces.msg import DroneState, SubsystemStatus
 
 from .mavlink_backend import MavlinkBackend, flu_to_frd_velocity
+from drone_common.subsystem_status import (SubsystemStatusPublisher)
 
 
 class MavlinkBridge(Node):
@@ -27,8 +28,12 @@ class MavlinkBridge(Node):
         self.declare_parameter("connection_string", "udpin:127.0.0.1:14551")
         connection_string = self.get_parameter('connection_string').value
 
-        self.declare_parameter('enable_velocity_commands', False)
+        # Shared subsystem status publisher
+        self.status = SubsystemStatusPublisher(self, "mavlink")
 
+        self.mavlink_initialized = False
+
+        self.declare_parameter('enable_velocity_commands', False)
         self.command_disabled_warning_logged = False
 
         # MAVLink telemetry backend
@@ -36,11 +41,25 @@ class MavlinkBridge(Node):
 
         self.get_logger().info(f'Connecting to ArduPilot: {connection_string}')
 
-        if not self.mavlink_backend.connect(timeout=10):
-            raise RuntimeError("Failed to receive ArduPilot heartbeat")
+        try:
+            connected = self.mavlink_backend.connect(timeout=10)
+        except Exception as exc:
+            connected = False
+            connection_error = str(exc)
+        else:
+            connection_error = "Failed to receive ArduPilot heartbeat"
 
-        self.get_logger().info(
-            f"Connected to ArduPilot | Mode: " f"{self.mavlink_backend.flight_mode}")
+        if connected:
+            self.mavlink_initialized = True
+
+            self.status.publish(SubsystemStatus.INITIALIZED,
+                                "MAVLink connection established; heartbeat received")
+            self.get_logger().info(
+                f"Connected to ArduPilot | Mode: "f"{self.mavlink_backend.flight_mode}")
+        else:
+            self.status.publish(SubsystemStatus.FAILED, connection_error)
+            self.get_logger().error(
+                f"MAVLink initialization failed: {connection_error}")
 
         # Monotonic clock for watchdog timer
         self.declare_parameter('command_timeout_sec', 0.5)
@@ -181,6 +200,14 @@ class MavlinkBridge(Node):
         # Read available MAVLink messages
         self.mavlink_backend.read_telemetry()
 
+        # Detect successful initialization after a late heartbeat.
+        if (self.mavlink_backend.connected and not self.mavlink_initialized):
+            self.mavlink_initialized = True
+
+            self.status.publish(SubsystemStatus.INITIALIZED,
+                                "MAVLink heartbeat received")
+            self.get_logger().info("MAVLink subsystem initialization completed")
+
         # Attitude publisher
         roll, pitch, yaw = self.mavlink_backend.attitude_rpy
 
@@ -222,8 +249,23 @@ class MavlinkBridge(Node):
         state_msg.orientation.z = cr * cp * sy - sr * sp * cy
         state_msg.orientation.w = cr * cp * cy + sr * sp * sy
 
-        # Battery percentage received from MAVLink
-        state_msg.battery_remaining_pct = self.mavlink_backend.battery_remaining_pct
+        # Battery telemetry
+        state_msg.battery_remaining_pct = (
+            self.mavlink_backend.battery_remaining_pct)
+        state_msg.battery_voltage_v = (self.mavlink_backend.battery_voltage_v)
+        state_msg.battery_current_a = (self.mavlink_backend.battery_current_a)
+
+        # Local flight kinematics
+        state_msg.local_altitude_m = (self.mavlink_backend.local_altitude_m)
+        state_msg.horizontal_speed_mps = (
+            self.mavlink_backend.horizontal_speed_mps)
+        state_msg.vertical_speed_mps = (
+            self.mavlink_backend.vertical_speed_mps)
+
+        # Pre-arm checks
+        state_msg.arming_checks_status = (
+            self.mavlink_backend.arming_checks_status)
+        state_msg.prearm_message = (self.mavlink_backend.prearm_message)
 
         self.drone_state_publisher.publish(state_msg)
 
