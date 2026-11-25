@@ -9,9 +9,11 @@
 
   <depend>rclpy</depend>
   <depend>drone_interfaces</depend>
-
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>cv_bridge</exec_depend>
+  <exec_depend>drone_common</exec_depend>
+
+
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>

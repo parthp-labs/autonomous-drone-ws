@@ -6,6 +6,15 @@ from rclpy.node import Node
 from drone_interfaces.msg import DroneState
 
 from drone_gcs.udp_transport import UdpTelemetrySender
+from drone_common.subsystem_status import SubsystemStatusPublisher
+from drone_interfaces.msg import SubsystemStatus
+
+from rclpy.qos import (
+    QoSProfile,
+    ReliabilityPolicy,
+    DurabilityPolicy,
+    HistoryPolicy,
+)
 
 
 def quaternion_to_euler(q):
@@ -59,6 +68,8 @@ class GCSBackend(Node):
     def __init__(self):
         super().__init__('gcs_backend')
 
+        self.status = SubsystemStatusPublisher(self, "gcs_backend")
+
         self.sequence_number = 0
 
         # Configurable UDP destination.
@@ -98,10 +109,63 @@ class GCSBackend(Node):
             10
         )
 
+        # Health-monitor event subscription
+        health_event_qos = QoSProfile(
+            history=HistoryPolicy.KEEP_LAST,
+            depth=100,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+        )
+
+        self.health_event_sequence = 0
+
+        self.health_event_subscriber = self.create_subscription(
+            SubsystemStatus,
+            '/system/health_events',
+            self.health_event_callback,
+            health_event_qos,
+        )
+
+        self.status.publish(SubsystemStatus.INITIALIZED,
+                            "GCS backend initialized successfully. "f'Broadcasting to {destination_ip}:{destination_port}')
         self.get_logger().info(
             f'GCS backend started. '
             f'Broadcasting to {destination_ip}:{destination_port}'
         )
+
+    def health_event_callback(self, msg: SubsystemStatus):
+        """Forward health-monitor events to the GCS."""
+
+        self.health_event_sequence += 1
+
+        state_names = {
+            SubsystemStatus.NOT_STARTED: 'NOT_STARTED',
+            SubsystemStatus.STARTING: 'STARTING',
+            SubsystemStatus.INITIALIZED: 'INITIALIZED',
+            SubsystemStatus.FAILED: 'FAILED',
+        }
+
+        event_packet = {
+            'type': 'system_event',
+            'protocol_version': 1,
+            'seq': self.health_event_sequence,
+
+            'source_stamp': {
+                'sec': msg.header.stamp.sec,
+                'nanosec': msg.header.stamp.nanosec,
+            },
+
+            'subsystem': msg.subsystem,
+            'state': state_names.get(msg.state, 'UNKNOWN'),
+            'state_code': int(msg.state),
+            'message': msg.message,
+        }
+
+        try:
+            self.udp_sender.send(event_packet)
+        except OSError as error:
+            self.get_logger().error(
+                f'Health event UDP transmission failed: {error}')
 
     def state_callback(self, msg: DroneState):
         """Convert incoming ROS telemetry into a UDP JSON packet."""
@@ -155,9 +219,7 @@ class GCSBackend(Node):
             self.udp_sender.send(telemetry)
 
         except OSError as error:
-            self.get_logger().error(
-                f'UDP transmission failed: {error}'
-            )
+            self.get_logger().error(f'UDP transmission failed: {error}')
 
 
 def main(args=None):
