@@ -4,8 +4,11 @@ import time
 import cv2
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import (QoSProfile, ReliabilityPolicy,
-                       DurabilityPolicy, HistoryPolicy,)
+
+
+from drone_interfaces.msg import SubsystemStatus
+from drone_common.subsystem_status import SubsystemStatusPublisher
+
 from sensor_msgs.msg import Image
 from vision_msgs.msg import (
     Detection2DArray, Detection2D, ObjectHypothesisWithPose,)
@@ -13,10 +16,20 @@ from vision_msgs.msg import (
 from cv_bridge import CvBridge
 from ultralytics import YOLO
 
+from rclpy.qos import QoSProfile, HistoryPolicy, ReliabilityPolicy, DurabilityPolicy
+
 
 class ObjectDetector(Node):
     def __init__(self):
         super().__init__('object_detector')
+
+        self.status = SubsystemStatusPublisher(self, "yolo")
+
+        self.model = None
+        self.model_initialized = False
+
+        self.status.publish(
+            SubsystemStatus.STARTING, "Perception subsystem is initializing")
 
         # Configurable parameters
         self.declare_parameter('model_path', 'yolo11n.pt')
@@ -47,8 +60,25 @@ class ObjectDetector(Node):
 
         # Load YOLO model
         self.get_logger().info(f'Loading YOLO model: {model_path}')
-        self.model = YOLO(model_path)
-        self.get_logger().info('YOLO model loaded successfully')
+
+        try:
+            self.model = YOLO(model_path)
+            self.model_initialized = True
+
+            self.status.publish(SubsystemStatus.INITIALIZED,
+                                "YOLO model loaded successfully")
+
+            self.get_logger().info('YOLO model loaded successfully')
+
+        except Exception as error:
+            self.model = None
+            self.model_initialized = False
+
+            self.status.publish(
+                SubsystemStatus.FAILED, f"YOLO model initialization failed: {error}")
+
+            self.get_logger().error(
+                f'YOLO model initialization failed: {error}')
 
         # Camera subscription QoS:
         # Keep only the latest frame to reduce stale-frame processing.
@@ -86,9 +116,12 @@ class ObjectDetector(Node):
         self.get_logger().info('Object detector initialized and waiting for camera images')
 
     def image_callback(self, msg):
+        if self.model is None:
+            return
+
         start_time = time.perf_counter()
 
-        # Convert ROS image to OpenCV image
+       # Convert ROS image to OpenCV image
         try:
             frame = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
         except Exception as error:
@@ -219,10 +252,8 @@ class ObjectDetector(Node):
         # Processing time
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
-        self.get_logger().debug(f'Detections: {len(detection_array.detections)} | '
-                                f'Unique persons: {self.unique_person_count} | '
-                                f'Processing time: {elapsed_ms:.2f} ms'
-                                )
+        self.get_logger().debug(
+            f'Detections: {len(detection_array.detections)} | 'f'Unique persons: {self.unique_person_count} | 'f'Processing time: {elapsed_ms:.2f} ms')
 
 
 def main(args=None):
