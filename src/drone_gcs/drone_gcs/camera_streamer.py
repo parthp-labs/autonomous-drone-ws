@@ -10,6 +10,9 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 
+from drone_common.subsystem_status import SubsystemStatusPublisher
+from drone_interfaces.msg import SubsystemStatus
+
 
 class FrameBuffer:
     """Thread-safe storage for the latest JPEG frame."""
@@ -105,6 +108,9 @@ class CameraStreamer(Node):
     def __init__(self):
         super().__init__('camera_streamer')
 
+        self.status = SubsystemStatusPublisher(self, "camera_streamer")
+        self.stream_initialized = False
+
         self.declare_parameter('image_topic', '/camera/image_raw')
 
         self.declare_parameter('http_host', '0.0.0.0')
@@ -146,17 +152,11 @@ class CameraStreamer(Node):
         )
 
         self.get_logger().info(
-            f'Camera streamer started. '
-            f'Subscribed to {image_topic}'
-        )
+            f'Camera streamer started. 'f'Subscribed to {image_topic}')
+        self.get_logger().info(f'MJPEG server listening on port {http_port}')
 
         self.get_logger().info(
-            f'MJPEG server listening on port {http_port}'
-        )
-
-        self.get_logger().info(
-            f'Camera URL: http://<COMPUTER_IP>:{http_port}/stream'
-        )
+            f'Camera URL: http://<COMPUTER_IP>:{http_port}/stream')
 
     def image_callback(self, msg: Image):
         """Convert ROS image into JPEG and update the frame buffer."""
@@ -172,6 +172,14 @@ class CameraStreamer(Node):
                 return
 
             self.frame_buffer.update(encoded_frame.tobytes())
+
+            # First successful frame confirms initialization.
+            if not self.stream_initialized:
+                self.stream_initialized = True
+
+                self.status.publish(
+                    SubsystemStatus.INITIALIZED, "HTTP server ready and first camera frame encoded",)
+                self.get_logger().info('Camera streamer initialization completed successfully.')
         except Exception as error:
             self.get_logger().error(f'Camera frame processing failed: {error}')
 
