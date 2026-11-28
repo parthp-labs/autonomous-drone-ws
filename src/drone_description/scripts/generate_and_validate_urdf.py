@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# DEPRECATED (v1.1.0): xacro is the source of truth. This generator still writes the v1.0.0 masses and has no electronics link. Do not use it to overwrite urdf/drone.urdf.
 """
 Portable Offline Xacro-to-URDF Generator and Structural Validator for NIDAR Drone.
 

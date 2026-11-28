@@ -6,13 +6,11 @@ Panels:
       Expanded:
         - /Global Options1
         - /Status1
-        - /Grid1
-        - /Grid1/Status1
         - /RobotModel1
-        - /RobotModel1/Status1
         - /TF1
+        - /Grid1
       Splitter Ratio: 0.5
-    Tree Height: 588
+    Tree Height: 557
 Visualization Manager:
   Class: ""
   Displays:
@@ -22,7 +20,7 @@ Visualization Manager:
       Color: 160; 160; 164
       Enabled: true
       Line Style:
-        Line Width: 0.029999999329447746
+        Line Width: 0.03
         Value: Lines
       Name: Grid
       Normal Cell Count: 0
@@ -32,7 +30,7 @@ Visualization Manager:
         Z: 0
       Plane: XY
       Plane Cell Count: 20
-      Reference Frame: base_link
+      Reference Frame: base_footprint
       Value: true
     - Alpha: 1
       Class: rviz_default_plugins/RobotModel
@@ -46,93 +44,6 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /robot_description
       Enabled: true
-      Links:
-        All Links Enabled: true
-        Expand Joint Details: false
-        Expand Link Details: false
-        Expand Tree: false
-        Link Tree Style: Links in Alphabetic Order
-        base_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        battery_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        camera_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        camera_optical_frame:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-        landing_gear_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        laser_frame:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-        lidar_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        motor_1_motor_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        motor_1_propeller_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        motor_2_motor_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        motor_2_propeller_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        motor_3_motor_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        motor_3_propeller_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        motor_4_motor_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        motor_4_propeller_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        payload_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-      Mass Properties:
-        Inertia: false
-        Mass: false
       Name: RobotModel
       TF Prefix: ""
       Update Interval: 0
@@ -140,67 +51,22 @@ Visualization Manager:
       Visual Enabled: true
     - Class: rviz_default_plugins/TF
       Enabled: true
-      Filter (blacklist): ""
-      Filter (whitelist): ""
       Frame Timeout: 15
       Frames:
         All Enabled: true
-        base_link:
-          Value: true
-        battery_link:
-          Value: true
-        camera_link:
-          Value: true
-        camera_optical_frame:
-          Value: true
-        landing_gear_link:
-          Value: true
-        laser_frame:
-          Value: true
-        lidar_link:
-          Value: true
-        motor_1_motor_link:
-          Value: true
-        motor_2_motor_link:
-          Value: true
-        motor_3_motor_link:
-          Value: true
-        motor_4_motor_link:
-          Value: true
-        payload_link:
-          Value: true
-      Marker Scale: 0.10000000149011612
+      Marker Scale: 0.1
       Name: TF
       Show Arrows: true
       Show Axes: true
       Show Names: true
       Tree:
-        base_link:
-          battery_link:
-            {}
-          landing_gear_link:
-            {}
-          lidar_link:
-            laser_frame:
-              {}
-          motor_1_motor_link:
-            {}
-          motor_2_motor_link:
-            {}
-          motor_3_motor_link:
-            {}
-          motor_4_motor_link:
-            {}
-          payload_link:
-            camera_link:
-              camera_optical_frame:
-                {}
+        {}
       Update Interval: 0
       Value: true
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
-    Fixed Frame: base_link
+    Fixed Frame: base_footprint
     Frame Rate: 30
   Name: root
   Tools:
@@ -209,40 +75,34 @@ Visualization Manager:
     - Class: rviz_default_plugins/MoveCamera
     - Class: rviz_default_plugins/Select
     - Class: rviz_default_plugins/FocusCamera
-  Transformation:
-    Current:
-      Class: rviz_default_plugins/TF
   Value: true
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 1.1442582607269287
+      Distance: 1.2
       Enable Stereo Rendering:
-        Stereo Eye Separation: 0.05999999865889549
+        Stereo Eye Separation: 0.06
         Stereo Focal Distance: 1
         Swap Stereo Eyes: false
         Value: false
       Focal Point:
         X: 0
         Y: 0
-        Z: 0.10000000149011612
+        Z: 0.1
       Focal Shape Fixed Size: true
-      Focal Shape Size: 0.05000000074505806
+      Focal Shape Size: 0.05
       Invert Z Axis: false
       Name: Current View
-      Near Clip Distance: 0.009999999776482582
-      Pitch: 0.4599999189376831
+      Near Clip Distance: 0.01
+      Pitch: 0.45
       Target Frame: base_link
       Value: Orbit (rviz_default_plugins)
-      Yaw: 1.2649996280670166
+      Yaw: 0.785
     Saved: ~
 Window Geometry:
   Displays:
     collapsed: false
   Height: 840
-  Hide Left Dock: false
-  Hide Right Dock: false
-  QMainWindow State: 000000ff00000000fd0000000100000000000001d8000002e2fc0200000001fb000000100044006900730070006c0061007900730100000043000002e2000000d400ffffff000002d2000002e200000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
   Width: 1200
-  X: 481
-  Y: 98
+  X: 100
+  Y: 100

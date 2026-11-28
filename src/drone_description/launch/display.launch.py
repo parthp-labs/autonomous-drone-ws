@@ -3,18 +3,15 @@ from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
-from launch_ros.substitutions import FindPackageShare
 from launch_ros.parameter_descriptions import ParameterValue
-
+from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description():
     pkg_share = FindPackageShare('drone_description')
 
     # Path to default xacro file and rviz configuration
-    default_model_path = PathJoinSubstitution(
-        [pkg_share, 'urdf', 'drone.urdf.xacro'])
-    default_rviz_config_path = PathJoinSubstitution(
-        [pkg_share, 'rviz', 'drone.rviz'])
+    default_model_path = PathJoinSubstitution([pkg_share, 'urdf', 'drone.urdf.xacro'])
+    default_rviz_config_path = PathJoinSubstitution([pkg_share, 'rviz', 'drone.rviz'])
 
     # Declare Launch Arguments
     model_arg = DeclareLaunchArgument(
@@ -42,15 +39,14 @@ def generate_launch_description():
     )
 
     # Robot Description command via xacro
+    # ParameterValue(..., value_type=str) is required on Jazzy: without it the xacro output is parsed as YAML and fails
     robot_description = {
         'robot_description': ParameterValue(
             Command([
                 'xacro ', LaunchConfiguration('model'),
-                ' use_mesh_collision:=', LaunchConfiguration(
-                    'use_mesh_collision')
+                ' use_mesh_collision:=', LaunchConfiguration('use_mesh_collision')
             ]),
-            value_type=str
-        )
+            value_type=str)
     }
 
     # Robot State Publisher node

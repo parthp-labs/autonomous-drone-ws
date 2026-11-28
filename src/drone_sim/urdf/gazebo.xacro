@@ -1,0 +1,169 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- Motor constants come from drone_description/config/motor_model.yaml (T-Motor AIR2216II KV920 + T1045 II). -->
+  <xacro:property name="cfg" value="${xacro.load_yaml('$(arg motor_yaml)')}" />
+  <xacro:property name="ns" value="nidar_drone" />
+  <xacro:property name="kT" value="${cfg['gz_motor_model']['motorConstant']}" />
+  <xacro:property name="km" value="${cfg['gz_motor_model']['momentConstant']}" />
+  <xacro:property name="w_max" value="${cfg['gz_motor_model']['maxRotVelocity']}" />
+  <xacro:property name="tau_up" value="${cfg['gz_motor_model']['timeConstantUp']}" />
+  <xacro:property name="tau_dn" value="${cfg['gz_motor_model']['timeConstantDown']}" />
+  <xacro:property name="rotor_drag" value="${cfg['gz_motor_model']['rotorDragCoefficient']}" />
+  <xacro:property name="rolling_moment" value="${cfg['gz_motor_model']['rollingMomentCoefficient']}" />
+
+  <!-- Lumped body link: sdformat merges fixed-joint children into the URDF root, so base_footprint is the real link. -->
+  <xacro:property name="com_link" value="base_footprint" />
+
+  <xacro:macro name="motor_plugin" params="n dir">
+    <gazebo>
+      <plugin filename="gz-sim-multicopter-motor-model-system" name="gz::sim::systems::MulticopterMotorModel">
+        <robotNamespace>${ns}</robotNamespace>
+        <jointName>motor_${n}_propeller_joint</jointName>
+        <linkName>motor_${n}_propeller_link</linkName>
+        <turningDirection>${'ccw' if dir > 0 else 'cw'}</turningDirection>
+        <timeConstantUp>${tau_up}</timeConstantUp>
+        <timeConstantDown>${tau_dn}</timeConstantDown>
+        <maxRotVelocity>${w_max}</maxRotVelocity>
+        <motorConstant>${kT}</motorConstant>
+        <momentConstant>${km}</momentConstant>
+        <commandSubTopic>gazebo/command/motor_speed</commandSubTopic>
+        <actuator_number>${n - 1}</actuator_number>
+        <rotorDragCoefficient>${rotor_drag}</rotorDragCoefficient>
+        <rollingMomentCoefficient>${rolling_moment}</rollingMomentCoefficient>
+        <motorSpeedPubTopic>motor_speed/${n - 1}</motorSpeedPubTopic>
+        <rotorVelocitySlowdownSim>10</rotorVelocitySlowdownSim>
+        <motorType>velocity</motorType>
+      </plugin>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- PX4 Quad-X order = actuator index: M1 front-right CCW, M2 rear-left CCW, M3 front-left CW, M4 rear-right CW -->
+  <xacro:motor_plugin n="1" dir="${m1_dir}" />
+  <xacro:motor_plugin n="2" dir="${m2_dir}" />
+  <xacro:motor_plugin n="3" dir="${m3_dir}" />
+  <xacro:motor_plugin n="4" dir="${m4_dir}" />
+
+  <xacro:macro name="rotor_cfg" params="n dir">
+    <rotor>
+      <jointName>motor_${n}_propeller_joint</jointName>
+      <forceConstant>${kT}</forceConstant>
+      <momentConstant>${km}</momentConstant>
+      <direction>${dir}</direction>
+    </rotor>
+  </xacro:macro>
+
+  <!-- Body-frame velocity controller: Twist in -> rotor speeds out (Lee geometric controller).  -->
+  <!-- Gains are the gz X3 defaults (they are mass/inertia-normalised) -> TUNE after first flight. -->
+  <gazebo>
+    <plugin filename="gz-sim-multicopter-control-system" name="gz::sim::systems::MulticopterVelocityControl">
+      <robotNamespace>${ns}</robotNamespace>
+      <commandSubTopic>cmd_vel</commandSubTopic>
+      <enableSubTopic>enable</enableSubTopic>
+      <comLinkName>${com_link}</comLinkName>
+      <velocityGain>2.7 2.7 2.7</velocityGain>
+      <attitudeGain>2 3 0.15</attitudeGain>
+      <angularRateGain>0.4 0.52 0.18</angularRateGain>
+      <maximumLinearAcceleration>2 2 2</maximumLinearAcceleration>
+      <maximumLinearVelocity>1.5 1.5 1.0</maximumLinearVelocity>
+      <maximumAngularVelocity>1.5 1.5 1.5</maximumAngularVelocity>
+      <rotorConfiguration>
+        <xacro:rotor_cfg n="1" dir="${m1_dir}" />
+        <xacro:rotor_cfg n="2" dir="${m2_dir}" />
+        <xacro:rotor_cfg n="3" dir="${m3_dir}" />
+        <xacro:rotor_cfg n="4" dir="${m4_dir}" />
+      </rotorConfiguration>
+    </plugin>
+  </gazebo>
+
+  <!-- Ground-truth odometry + TF (odom -> base_footprint) and joint states (spinning props). -->
+  <gazebo>
+    <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
+      <odom_frame>odom</odom_frame>
+      <robot_base_frame>base_footprint</robot_base_frame>
+      <dimensions>3</dimensions>
+      <odom_publish_frequency>50</odom_publish_frequency>
+      <odom_topic>/model/${ns}/odometry</odom_topic>
+      <tf_topic>/model/${ns}/tf</tf_topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+      <topic>joint_states</topic>
+    </plugin>
+  </gazebo>
+
+  <!-- ===================== SENSORS ===================== -->
+  <!-- YDLIDAR T-mini Plus: 0.54 deg (667 samples/rev), 4 kHz -> 6 Hz scan, 0.05-12 m, ~20 mm systematic error -->
+  <gazebo reference="lidar_link">
+    <sensor name="lidar" type="gpu_lidar">
+      <always_on>true</always_on>
+      <visualize>false</visualize>
+      <update_rate>6</update_rate>
+      <topic>scan</topic>
+      <gz_frame_id>lidar_link</gz_frame_id>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>667</samples>
+            <resolution>1</resolution>
+            <min_angle>-3.14159265</min_angle>
+            <max_angle>3.14159265</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.05</min>
+          <max>12.0</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.01</stddev>
+        </noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <!-- USB webcam: model/lens NOT in the BOM. 640x480, 30 fps, 70 deg HFOV are PLACEHOLDERS -> calibrate. -->
+  <gazebo reference="camera_link">
+    <sensor name="camera" type="camera">
+      <always_on>true</always_on>
+      <update_rate>30</update_rate>
+      <topic>camera/image_raw</topic>
+      <gz_frame_id>camera_optical_frame</gz_frame_id>
+      <pose>0.0205 0 0 0 0 0</pose>
+      <camera>
+        <horizontal_fov>1.2217</horizontal_fov>
+        <image>
+          <width>640</width>
+          <height>480</height>
+          <format>R8G8B8</format>
+        </image>
+        <clip>
+          <near>0.05</near>
+          <far>30</far>
+        </clip>
+      </camera>
+    </sensor>
+  </gazebo>
+
+  <!-- IMU at the body frame (Pixhawk 6C placement not yet measured). Noise = ICM-42688-class values at 200 Hz (ASSUMED). -->
+  <gazebo reference="base_link">
+    <sensor name="imu" type="imu">
+      <always_on>true</always_on>
+      <update_rate>200</update_rate>
+      <topic>imu</topic>
+      <gz_frame_id>base_link</gz_frame_id>
+      <imu>
+        <angular_velocity>
+          <x><noise type="gaussian"><mean>0</mean><stddev>7e-4</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0</mean><stddev>7e-4</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0</mean><stddev>7e-4</stddev></noise></z>
+        </angular_velocity>
+        <linear_acceleration>
+          <x><noise type="gaussian"><mean>0</mean><stddev>7e-3</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0</mean><stddev>7e-3</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0</mean><stddev>7e-3</stddev></noise></z>
+        </linear_acceleration>
+      </imu>
+    </sensor>
+  </gazebo>
+</robot>

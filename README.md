@@ -17,6 +17,7 @@ A package being present in the workspace does not mean its implementation or har
 |---|---|
 | `drone_interfaces` | Defines project-specific ROS interfaces, including the extended `DroneState.msg`. |
 | `drone_description` | CAD-derived URDF/Xacro robot description, visual and collision meshes, sensor frames, and RViz visualization. Gazebo sensor simulation and flight dynamics are not yet integrated into this package. |
+| `drone_sim` | Gazebo Sim model and asset bringup. The drone loads with its assets, but has not passed the hover test. |
 | `drone_teleop` | Keyboard teleoperation. Publishes `geometry_msgs/msg/TwistStamped` to `/navigation/cmd_vel` using `base_link` as the command frame. |
 | `drone_mavlink` | MAVLink bridge using `pymavlink`. Connects to ArduPilot SITL or a configured MAVLink endpoint, receives vehicle telemetry, publishes ROS 2 vehicle-state topics, and supports guarded velocity-command transmission. |
 | `drone_gcs` | Companion-computer GCS transport package. Subscribes to drone telemetry and broadcasts JSON over UDP. Also provides an HTTP MJPEG camera-streaming service. Bidirectional GCS command communication is not yet implemented. |
@@ -89,7 +90,7 @@ colcon build --symlink-install
 source install/setup.bash
 ```
 
-The integrated workspace has successfully built all eight discovered packages with `colcon build --symlink-install`.
+This repository contains source packages and required model assets; generated `build/`, `install/`, and `log/` artifacts are not tracked. Build the workspace from source using the commands above.
 
 For each new terminal, source both the ROS 2 installation and workspace overlay:
 
@@ -398,18 +399,34 @@ ros2 launch drone_bringup simulation.launch.py \
 
 Replace the example path with the path to an existing SDF world file.
 
+### 7. `drone_sim`
+
+Launch the drone in Gazebo Sim with its visual and collision assets:
+
+```bash
+ros2 launch drone_sim sim.launch.py
+```
+
+RViz can optionally be started alongside Gazebo:
+
+```bash
+ros2 launch drone_sim sim.launch.py rviz:=true
+```
+
+The default world is `empty_world.sdf`. Use `gui:=false` to run Gazebo headlessly.
+
 ## Current Development Status
 
 The following work has been implemented or established in the workspace:
 
 - Established the ROS 2 Jazzy workspace and created the current ROS 2 packages.
-- Successfully built all eight discovered packages using `colcon build --symlink-install`.
 - Added the project-specific `DroneState.msg` interface and extended it with battery voltage, current, local altitude, horizontal speed, vertical speed, arming-check status, and pre-arm message.
 - Implemented keyboard teleoperation and publishing on `/navigation/cmd_vel`.
 - Implemented the MAVLink backend and ROS 2 bridge for vehicle heartbeat, attitude, flight mode, armed/connection state, battery telemetry, and local kinematics.
 - Added FLU-to-FRD velocity conversion, command validation, a command watchdog, and a `BRAKE` mode request in the MAVLink bridge. Velocity-command transmission remains disabled by default.
 - Added the Gazebo Sim bringup launch file and `/clock` bridge.
-- Added the CAD-derived `drone_description` package and verified its URDF/Xacro structure and RViz visualization. Gazebo sensor plugins and flight dynamics remain future integration work.
+- Added the CAD-derived `drone_description` package and verified its URDF/Xacro structure and RViz visualization.
+- Added the `drone_sim` package. The drone loads in Gazebo with its assets, but it has not passed the hover test; stable hover and flight dynamics are not validated.
 - Implemented the `drone_gcs` package with UDP JSON telemetry broadcasting and HTTP MJPEG camera streaming.
 - Added extended telemetry fields to the GCS UDP payload.
 - Human/survivor perception, mapping, localization, and autonomous navigation are still under development.

@@ -1,0 +1,76 @@
+# Motor / propeller model for simulation  --  T-Motor Air Gear 450 combo
+# Motor: AIR2216II KV920   Prop: T1045 II (10x4.5 in, R = 0.127 m)   ESC: AIR 20A
+# Source: T-Motor store, Air Gear 450 II page, bench test at 16 V (4S), 10 min @100% = 80 C.
+#   https://store.tmotor.com/product/air-gear-450II-combo-set.html
+# The table is vendor bench data "for reference only". Items marked ASSUMED are NOT from data.
+# Duct effect: the bench test was run without the airframe ducts; ducts are ignored here.
+
+motor:
+  model: AIR2216II-KV920
+  kv_rpm_per_volt: 920
+  mass_kg: 0.064
+  internal_resistance_ohm: 0.115
+  idle_current_a_at_10v: 0.8
+  peak_current_a_180s: 17.0
+  esc_continuous_a: 20.0
+  esc_peak_a_10s: 30.0
+propeller:
+  model: T1045II
+  diameter_m: 0.254
+  radius_m: 0.127
+  mass_kg: 0.017            # retailers 17 g, T-Motor store 13 g -> weigh
+  vendor_thrust_limit_kg: 1.2
+layout:
+  # PX4 Quad-X, matches drone.urdf.xacro. dir: +1 = CCW seen from above
+  rotors:
+    - {id: 1, name: motor_1, x:  0.145, y: -0.145, z: 0.033, dir:  1}   # front-right
+    - {id: 2, name: motor_2, x: -0.145, y:  0.145, z: 0.033, dir:  1}   # rear-left
+    - {id: 3, name: motor_3, x:  0.145, y:  0.145, z: 0.033, dir: -1}   # front-left
+    - {id: 4, name: motor_4, x: -0.145, y: -0.145, z: 0.033, dir: -1}   # rear-right
+
+# ---- Fitted from the table (least squares through origin, omega = rpm*2pi/60) ----
+fit:
+  thrust_constant_kT: 1.2295e-05      # N / (rad/s)^2      thrust = kT * omega^2   (max error ~7 %, at low throttle)
+  torque_constant_kQ: 1.7258e-07      # N*m / (rad/s)^2    reaction torque = kQ * omega^2
+  moment_constant_km: 0.01404         # m  (= kQ/kT)  -> gz "momentConstant"
+  omega_max_16V_rad_s: 1032.2         # 9857 rpm at 100 % throttle, 16 V
+# Throttle -> omega scales ~linearly with pack voltage:  omega(thr, V) = omega_16V(thr) * V / 16
+# Pack: 4S2P INR P28A, 16.8 V full, ~14.8 V nominal, ~14 V low. Use the pack voltage in the sim (battery sag later).
+
+# ---- Bench table (16 V). thrust per motor ----
+thrust_table_16V:
+  columns: [throttle_pct, thrust_g, torque_Nm, current_A, rpm, power_W]
+  rows:
+    - [30,  210, 0.03,  1.44, 4042,  23]
+    - [35,  259, 0.04,  1.87, 4469,  30]
+    - [40,  309, 0.05,  2.29, 4855,  37]
+    - [45,  373, 0.05,  2.86, 5301,  46]
+    - [50,  447, 0.06,  3.60, 5780,  58]
+    - [55,  536, 0.08,  4.53, 6298,  72]
+    - [60,  628, 0.09,  5.61, 6800,  90]
+    - [65,  729, 0.10,  6.78, 7281, 108]
+    - [70,  814, 0.11,  7.92, 7679, 126]
+    - [75,  906, 0.12,  9.20, 8096, 147]
+    - [80,  993, 0.14, 10.59, 8468, 169]
+    - [85, 1087, 0.15, 12.11, 8867, 193]
+    - [90, 1191, 0.16, 13.81, 9257, 219]
+    - [95, 1289, 0.18, 15.68, 9675, 249]
+    - [100,1332, 0.18, 16.37, 9857, 260]
+
+# ---- Values to feed gz-sim-multicopter-motor-model-system (Step 2) ----
+gz_motor_model:
+  motorConstant: 1.2295e-05
+  momentConstant: 0.01404
+  maxRotVelocity: 955          # rad/s at 14.8 V nominal (1084 at 16.8 V, 903 at 14.0 V)
+  timeConstantUp: 0.04         # ASSUMED, not published by T-Motor -> tune from a step-response test/log
+  timeConstantDown: 0.04       # ASSUMED
+  rotorDragCoefficient: 8.06428e-05   # ASSUMED (gz X3 default) -> calibrate
+  rollingMomentCoefficient: 1.0e-06   # ASSUMED (gz X3 default) -> calibrate
+
+# ---- Derived at the current URDF mass (2.675 kg) ----
+derived:
+  total_mass_kg: 2.675
+  hover_omega_rad_s: 730          # ~6975 rpm per rotor
+  hover_throttle_pct: {V16.8: 58, V14.8: 68, V14.0: 74}
+  thrust_to_weight: {V16.8: 2.20, V14.8: 1.71, V14.0: 1.53}
+  hover_motor_power_w_est: 380    # + ~25 W electronics ASSUMED -> ~10 min hover on 80 Wh pack (85 % usable)

@@ -2,36 +2,37 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <!-- ==================================================================== -->
-  <!-- Parameterized Mass Properties (CAD Estimates & Unverified Placeholders) -->
-  <!-- Total Configured URDF Mass: 2.505 kg                                 -->
-  <!--   Airframe/Propulsion/Payload estimates: 2.368 kg                    -->
-  <!--   Sensor placeholders (camera + LiDAR):  0.137 kg                    -->
-  <!-- Update these values when physical scale measurements are made.       -->
+  <!-- Mass Properties (kg). Source tags: [vendor] = manufacturer/retailer  -->
+  <!-- datasheet value, [CAD] = original CAD estimate (unchanged),          -->
+  <!-- [typ] = typical value, NOT yet verified, [placeholder] = unweighed.  -->
+  <!-- Replace with scale measurements and make the total match AUW.        -->
   <!-- ==================================================================== -->
-  <xacro:property name="mass_base_airframe"  value="1.000" /> <!-- Central chassis plates, 4 arms, 16 ducts, standoffs -->
-  <xacro:property name="mass_landing_gear"   value="0.180" /> <!-- 4 Landing struts and footpads -->
-  <xacro:property name="mass_battery"        value="0.650" /> <!-- 4S/6S LiPo battery pack -->
-  <xacro:property name="mass_payload"        value="0.150" /> <!-- Front sensor/camera gimbal assembly -->
-  <xacro:property name="mass_motor"          value="0.080" /> <!-- Per brushless motor (4x = 0.320 kg) -->
-  <xacro:property name="mass_propeller"      value="0.017" /> <!-- Per 2-blade propeller (4x = 0.068 kg) -->
+  <xacro:property name="mass_base_airframe"  value="1.000" /> <!-- [CAD] Custom frame: plates, 4 arms, ducts, standoffs. WEIGH. -->
+  <xacro:property name="mass_landing_gear"   value="0.180" /> <!-- [CAD] 4 struts and footpads -->
+  <xacro:property name="mass_battery"        value="0.405" /> <!-- [vendor] Pro-Range INR P28A 4S2P 5600mAh (robu.in: ~405 g) -->
+  <xacro:property name="mass_payload"        value="0.150" /> <!-- [CAD] Forward sensor bracket -->
+  <xacro:property name="mass_motor"          value="0.064" /> <!-- [vendor] T-Motor AIR2216II KV920, 64 +/- 2 g incl. cable -->
+  <xacro:property name="mass_esc"            value="0.021" /> <!-- [vendor] T-Motor AIR 20A ESC, 21 g incl. cable (lumped into motor link) -->
+  <xacro:property name="mass_propeller"      value="0.017" /> <!-- [vendor] T1045 II prop; retailers say 17 g, T-Motor store says 13 g. WEIGH. -->
+
+  <!-- Electronics stack (lumped into electronics_link) -->
+  <xacro:property name="mass_jetson"         value="0.300" /> <!-- [vendor, unverified] Orin Nano Super dev kit, net 0.3 kg per roboticscenter.ai -->
+  <xacro:property name="mass_pixhawk"        value="0.0593" /> <!-- [vendor] Holybro Pixhawk 6C, 59.3 g (PX4 docs) -->
+  <xacro:property name="mass_receiver"       value="0.019" /> <!-- [vendor] FlySky FS-iA10B, 19 g -->
+  <xacro:property name="mass_flow"           value="0.008" /> <!-- [vendor] MicoAir MTF-01P, 8 g -->
+  <xacro:property name="mass_nic"            value="0.003" /> <!-- [typ] AC8265 M.2 Wi-Fi card -->
+  <xacro:property name="mass_nvme"           value="0.008" /> <!-- [typ] 2280 NVMe SSD -->
+  <xacro:property name="mass_electronics"    value="${mass_jetson + mass_pixhawk + mass_receiver + mass_flow + mass_nic + mass_nvme}" />
 
   <!-- ================================================================== -->
   <!-- Sensor Mass Properties (UNVERIFIED PLACEHOLDERS)                     -->
-  <!-- Neither sensor has a physically weighed mass measurement yet.       -->
+  <!-- The webcam is not in the BOM and has not been weighed; the LiDAR value is the datasheet figure.       -->
   <!-- Dimensions are CAD-derived; masses below are placeholders only      -->
   <!-- (typical reference values) until measured on a scale.               -->
   <!-- ================================================================== -->
   <xacro:property name="mass_camera"         value="0.090" /> <!-- PLACEHOLDER: Unweighed USB webcam (~90g typical reference) -->
-  <xacro:property name="mass_lidar"          value="0.047" /> <!-- PLACEHOLDER: Unweighed YDLIDAR T-mini Plus (~47g datasheet nominal) -->
+  <xacro:property name="mass_lidar"          value="0.045" /> <!-- [vendor] YDLIDAR T-mini Plus datasheet net weight 45 g -->
 
-  <!-- ================================================================== -->
-  <!-- Sensor Mass Properties (UNVERIFIED PLACEHOLDERS)                     -->
-  <!-- Neither sensor has a physically weighed mass measurement yet.       -->
-  <!-- Dimensions are CAD-derived; masses below are placeholders only      -->
-  <!-- (typical reference values) until measured on a scale.               -->
-  <!-- ================================================================== -->
-  <xacro:property name="mass_camera"         value="0.090" /> <!-- PLACEHOLDER: Unweighed USB webcam (~90g typical reference) -->
-  <xacro:property name="mass_lidar"          value="0.047" /> <!-- PLACEHOLDER: Unweighed YDLIDAR T-mini Plus (~47g datasheet nominal) -->
 
   <!-- ==================================================================== -->
   <!-- Standard Inertial Calculation Macros with Explicit Origin Support     -->

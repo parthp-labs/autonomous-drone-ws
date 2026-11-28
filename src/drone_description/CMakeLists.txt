@@ -1,16 +1,22 @@
 cmake_minimum_required(VERSION 3.8)
 project(drone_description)
 
+if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+# Find ament dependencies
 find_package(ament_cmake REQUIRED)
 
-# Install robot description and supporting resources.
+# Install directories to share/drone_description
 install(
   DIRECTORY
     launch
     meshes
     rviz
-    urdf
     scripts
+    urdf
+    config
   DESTINATION share/${PROJECT_NAME}
 )
 

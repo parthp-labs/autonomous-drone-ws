@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<robot name="nidar_drone" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- Gazebo needs every rotor axis = +Z (the motor/controller plugins apply the spin sign themselves). -->
+  <!-- This arg MUST be declared before the include so it overrides the description package default.     -->
+  <xacro:arg name="prop_axis_follows_direction" default="false" />
+  <xacro:arg name="motor_yaml" default="$(find drone_description)/config/motor_model.yaml" />
+
+  <xacro:include filename="$(find drone_description)/urdf/drone.urdf.xacro" />
+  <xacro:include filename="$(find drone_sim)/urdf/gazebo.xacro" />
+</robot>

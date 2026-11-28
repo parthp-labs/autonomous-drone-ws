@@ -16,6 +16,16 @@
   <xacro:arg name="use_mesh_collision" default="false" />
   <xacro:property name="use_mesh_collision" value="$(arg use_mesh_collision)" />
 
+  <!-- Spinning-propeller collision discs. Off for simulation: the discs sit 4.5 mm from the duct wall and -->
+  <!-- would fight the duct/airframe in a physics engine. Thrust comes from the motor model, not contact.  -->
+  <xacro:arg name="prop_axis_follows_direction" default="true" />
+  <!-- true  (RViz/real-world convention): CW rotors (M3/M4) use axis -Z, so a positive joint value spins them CW.   -->
+  <!-- false (Gazebo motor plugin): every rotor uses axis +Z; the plugin multiplies the joint velocity by its own   -->
+  <!--        turningDirection (+1 CCW, -1 CW), so axis -Z would make CW rotors spin visually backwards.             -->
+  <xacro:property name="prop_axis_follows_direction" value="$(arg prop_axis_follows_direction)" />
+  <xacro:arg name="prop_collision" default="false" />
+  <xacro:property name="prop_collision" value="$(arg prop_collision)" />
+
   <!-- Motor Rotation Direction Configuration (PX4 Quad X standard) -->
   <!-- 1 = CCW (Counter-Clockwise), -1 = CW (Clockwise) viewed from above (looking down -Z) -->
   <xacro:property name="m1_dir" value="1" />   <!-- M1: Front-Right (+X, -Y) - CCW -->
@@ -23,6 +33,17 @@
   <xacro:property name="m3_dir" value="-1" />  <!-- M3: Front-Left  (+X, +Y) - CW  -->
   <xacro:property name="m4_dir" value="-1" />  <!-- M4: Rear-Right  (-X, -Y) - CW  -->
 
+  <!-- ==================================================================== -->
+  <!-- 1. BASE FOOTPRINT (Ground projection link at Z = -0.135m)             -->
+  <!-- ==================================================================== -->
+  <link name="base_footprint" />
+
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint" />
+    <child link="base_link" />
+    <!-- Distance from ground contact to CAD geometric center (Z=0) is +0.135m -->
+    <origin xyz="0 0 0.135" rpy="0 0 0" />
+  </joint>
 
   <!-- ==================================================================== -->
   <!-- 2. BASE LINK (Central airframe, carbon chassis plates, arms & ducts) -->
@@ -57,27 +78,19 @@
       <!-- 4 Diagonal Arm Beams -->
       <collision>
         <origin xyz="0.0725 -0.0725 0.028" rpy="0 0 -0.7854" />
-        <geometry>
-          <box size="0.190 0.045 0.016" />
-        </geometry>
+        <geometry><box size="0.190 0.045 0.016" /></geometry>
       </collision>
       <collision>
         <origin xyz="-0.0725 0.0725 0.028" rpy="0 0 -0.7854" />
-        <geometry>
-          <box size="0.190 0.045 0.016" />
-        </geometry>
+        <geometry><box size="0.190 0.045 0.016" /></geometry>
       </collision>
       <collision>
         <origin xyz="0.0725 0.0725 0.028" rpy="0 0 0.7854" />
-        <geometry>
-          <box size="0.190 0.045 0.016" />
-        </geometry>
+        <geometry><box size="0.190 0.045 0.016" /></geometry>
       </collision>
       <collision>
         <origin xyz="-0.0725 -0.0725 0.028" rpy="0 0 0.7854" />
-        <geometry>
-          <box size="0.190 0.045 0.016" />
-        </geometry>
+        <geometry><box size="0.190 0.045 0.016" /></geometry>
       </collision>
 
       <!-- 4 Hollow Annular Protective Ducts (R_in = 0.132m, R_out = 0.142m) -->
@@ -116,8 +129,7 @@
       </geometry>
     </collision>
     <!-- Actual CAD-derived Center-of-Mass: (0.0098, 0.0, -0.0672)m -->
-    <xacro:box_inertia m="${mass_landing_gear}" x="0.176" y="0.144" z="0.123"
-      xyz="0.0098 0.0 -0.0672" />
+    <xacro:box_inertia m="${mass_landing_gear}" x="0.176" y="0.144" z="0.123" xyz="0.0098 0.0 -0.0672" />
   </link>
 
   <!-- ==================================================================== -->
@@ -287,56 +299,21 @@
     <xacro:cylinder_inertia m="${mass_lidar}" r="0.0195" h="0.034" xyz="0.0 0.0 -0.0045" />
   </link>
 
-  <!-- LiDAR measurement frame -->
-  <joint name="laser_frame_joint" type="fixed">
-    <parent link="lidar_link" />
-    <child link="laser_frame" />
-    <origin xyz="0 0 0" rpy="0 0 0" />
+  <!-- ==================================================================== -->
+  <!-- 5d. ELECTRONICS STACK (mass only, no visual/collision)                -->
+  <!-- Jetson Orin Nano Super, Pixhawk 6C, FS-iA10B Rx, MTF-01P, Wi-Fi, NVMe -->
+  <!-- Position is an ASSUMPTION (centre of the electronics tower); adjust   -->
+  <!-- once the real stack layout is measured.                               -->
+  <!-- ==================================================================== -->
+  <joint name="electronics_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="electronics_link" />
+    <origin xyz="0 0 0.075" rpy="0 0 0" />
   </joint>
 
-  <link name="laser_frame" />
-
-  <!-- ==================================================================== -->
-  <!-- 5b. RGB USB WEBCAM (Extracted from CAD, Forward-Looking on Bracket)  -->
-  <!-- ==================================================================== -->
-  <!-- Derived directly from CAD/STL geometry (416 tris removed from        -->
-  <!-- payload.stl into visual/camera.stl so zero geometry is duplicated):  -->
-  <!--   In base_link frame:                                                -->
-  <!--     Housing: X=[0.0905, 0.1195], Y=[-0.035, 0.035], Z=[-0.0325, 0.0125] m -->
-  <!--     Lens:    X=[0.1195, 0.1255], R=0.012 m centered at Y=0, Z=-0.0100 m -->
-  <!--   In parent payload_link frame (origin at 0.105, 0, -0.01975 in base_link): -->
-  <!--     camera_link origin: xyz="0.0 0.0 0.00975" rpy="0 0 0"            -->
-  <!--     (housing center X and exact optical lens axis Y=0, Z=-0.0100m)   -->
-  <!--                                                                      -->
-  <!-- Mass/Inertia: UNVERIFIED PLACEHOLDER (not physically weighed).       -->
-  <!-- ==================================================================== -->
-
-
-  <!-- Camera Optical Frame (REP-103 optical frame convention) -->
-  <!-- Origin placed at the CAD front lens face (+0.0205m along +X).      -->
-  <!-- Body FLU (+X forward, +Y left, +Z up) -> Optical (+Z fwd, +X right, +Y down) -->
-  <!-- Rotation: rpy = (-pi/2, 0, -pi/2)                                   -->
-
-
-  <!-- ==================================================================== -->
-  <!-- 5c. YDLIDAR Mini Plus 2D LiDAR (Extracted from CAD, Top-Mounted)     -->
-  <!-- ==================================================================== -->
-  <!-- Derived directly from CAD/STL geometry (372 tris removed from        -->
-  <!-- base_link.stl into visual/lidar.stl so zero geometry is duplicated): -->
-  <!--   In base_link frame:                                                -->
-  <!--     Square base:    X=[-0.0595, -0.0205], Y=[-0.0195, 0.0195],       -->
-  <!--                     Z=[0.1300, 0.1390] m (mounted flush on top plate)-->
-  <!--     Optical turret: R=0.0194m, Z=[0.1390, 0.1640] m (height 25mm)    -->
-  <!--     Total height:   34.0 mm (39.0 x 39.0 x 34.0 mm envelope)         -->
-  <!--   lidar_link origin:                                                 -->
-  <!--     Centered at XY turret axis (-0.040, 0.0) and optical turret      -->
-  <!--     mid-plane Z = +0.1515 m (+21.5mm above mounting base Z=0.130m).  -->
-  <!--     Scan plane lies in lidar_link XY plane (horizontal, +Z axis up,  -->
-  <!--     0 deg ray forward along +X).                                     -->
-  <!--                                                                      -->
-  <!-- Mass/Inertia: UNVERIFIED PLACEHOLDER (not physically weighed).       -->
-  <!-- ==================================================================== -->
-
+  <link name="electronics_link">
+    <xacro:box_inertia m="${mass_electronics}" x="0.100" y="0.080" z="0.060" />
+  </link>
 
   <!-- ==================================================================== -->
   <!-- 6. FOUR MOTOR + PROPELLER PROPULSION ASSEMBLIES                      -->
