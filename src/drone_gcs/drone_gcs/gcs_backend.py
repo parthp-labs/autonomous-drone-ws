@@ -3,11 +3,9 @@ import math
 import rclpy
 from rclpy.node import Node
 
-from drone_interfaces.msg import DroneState
-
 from drone_gcs.udp_transport import UdpTelemetrySender
 from drone_common.subsystem_status import SubsystemStatusPublisher
-from drone_interfaces.msg import SubsystemStatus
+from drone_interfaces.msg import DroneState, SubsystemStatus, MissionState
 
 from rclpy.qos import (
     QoSProfile,
@@ -126,6 +124,23 @@ class GCSBackend(Node):
             health_event_qos,
         )
 
+        # Mission state subscription
+        mission_state_qos = QoSProfile(
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+        )
+
+        self.mission_state_sequence = 0
+
+        self.mission_state_subscriber = self.create_subscription(
+            MissionState,
+            '/mission/state',
+            self.mission_state_callback,
+            mission_state_qos,
+        )
+
         self.status.publish(SubsystemStatus.INITIALIZED,
                             "GCS backend initialized successfully. "f'Broadcasting to {destination_ip}:{destination_port}')
         self.get_logger().info(
@@ -220,6 +235,56 @@ class GCSBackend(Node):
 
         except OSError as error:
             self.get_logger().error(f'UDP transmission failed: {error}')
+
+    def mission_state_callback(self, msg: MissionState):
+        """Forward mission state snapshots to the GCS."""
+
+        self.mission_state_sequence += 1
+
+        phase_names = {
+            MissionState.INITIALIZATION: 'INITIALIZATION',
+            MissionState.SYSTEM_CHECK: 'SYSTEM_CHECK',
+            MissionState.READY: 'READY',
+            MissionState.ARMING: 'ARMING',
+            MissionState.TAKEOFF: 'TAKEOFF',
+            MissionState.MISSION_ACTIVE: 'MISSION_ACTIVE',
+            MissionState.MISSION_TERMINATION: 'MISSION_TERMINATION',
+            MissionState.RECOVERY_DECISION: 'RECOVERY_DECISION',
+            MissionState.RETURN: 'RETURN',
+            MissionState.ALTERNATE_LANDING: 'ALTERNATE_LANDING',
+            MissionState.LANDING: 'LANDING',
+            MissionState.COMPLETE: 'COMPLETE',
+        }
+
+        phase_name = phase_names.get(msg.phase, f'UNKNOWN_{msg.phase}')
+
+        mission_packet = {
+            'type': 'mission_state',
+            'protocol_version': 1,
+            'seq': self.mission_state_sequence,
+
+            'source_stamp': {
+                'sec': msg.header.stamp.sec,
+                'nanosec': msg.header.stamp.nanosec,
+            },
+
+            'mission_id': msg.mission_id,
+            'phase': phase_name,
+            'phase_code': int(msg.phase),
+
+            'state_revision': int(msg.state_revision),
+            'mission_active': bool(msg.mission_active),
+
+            'status_text': msg.status_text,
+            'transition_reason': msg.transition_reason,
+        }
+
+        try:
+            self.udp_sender.send(mission_packet)
+
+        except OSError as error:
+            self.get_logger().error(
+                f'Mission state UDP transmission failed: {error}')
 
 
 def main(args=None):
