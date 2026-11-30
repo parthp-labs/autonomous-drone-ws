@@ -15,6 +15,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/DroneState.msg"
   "msg/SubsystemStatus.msg"
   "msg/MissionState.msg"
+  "srv/SetMissionConfig.srv"
+  "srv/Takeoff.srv"
   DEPENDENCIES
     std_msgs
     geometry_msgs

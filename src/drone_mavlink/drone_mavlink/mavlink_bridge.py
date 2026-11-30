@@ -16,6 +16,10 @@ from geometry_msgs.msg import TwistStamped, Vector3Stamped
 from std_msgs.msg import String
 from drone_interfaces.msg import DroneState, SubsystemStatus
 
+from std_srvs.srv import Trigger
+from drone_interfaces.srv import Takeoff
+
+
 from .mavlink_backend import MavlinkBackend, flu_to_frd_velocity
 from drone_common.subsystem_status import (SubsystemStatusPublisher)
 
@@ -118,6 +122,13 @@ class MavlinkBridge(Node):
             0.1,
             self.publish_telemetry,
         )
+
+        # Services
+        self.arm_service = self.create_service(
+            Trigger, '/mavlink/arm', self.arm_callback)
+
+        self.takeoff_service = self.create_service(
+            Takeoff, '/mavlink/takeoff', self.takeoff_callback)
 
     def cmd_vel_callback(self, msg: TwistStamped):
         if msg.header.frame_id != 'base_link':
@@ -268,6 +279,45 @@ class MavlinkBridge(Node):
         state_msg.prearm_message = (self.mavlink_backend.prearm_message)
 
         self.drone_state_publisher.publish(state_msg)
+
+    def arm_callback(self, request, response):
+        """Handle mission manager's ARM request."""
+
+        del request
+
+        try:
+            response.message = self.mavlink_backend.request_arm()
+            response.success = True
+
+            self.get_logger().warning(response.message)
+
+        except (RuntimeError, OSError) as error:
+            response.success = False
+            response.message = str(error)
+
+            self.get_logger().error(
+                f"ARM request rejected: {error}"
+            )
+
+        return response
+
+    def takeoff_callback(self, request, response):
+        """Handle Mission Manager's takeoff request."""
+
+        try:
+            response.message = self.mavlink_backend.request_takeoff(
+                request.target_altitude_m)
+            response.accepted = True
+
+            self.get_logger().info(response.message)
+
+        except (RuntimeError, ValueError, OSError) as error:
+            response.accepted = False
+            response.message = str(error)
+
+            self.get_logger().error(f"TAKEOFF request rejected: {error}")
+
+        return response
 
 
 def main(args=None):

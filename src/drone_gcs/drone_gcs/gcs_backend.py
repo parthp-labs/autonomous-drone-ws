@@ -6,6 +6,9 @@ from rclpy.node import Node
 from drone_gcs.udp_transport import UdpTelemetrySender
 from drone_common.subsystem_status import SubsystemStatusPublisher
 from drone_interfaces.msg import DroneState, SubsystemStatus, MissionState
+from drone_interfaces.srv import SetMissionConfig
+
+from std_srvs.srv import Trigger
 
 from rclpy.qos import (
     QoSProfile,
@@ -13,6 +16,8 @@ from rclpy.qos import (
     DurabilityPolicy,
     HistoryPolicy,
 )
+
+import json
 
 
 def quaternion_to_euler(q):
@@ -98,6 +103,28 @@ class GCSBackend(Node):
             destination_ip=destination_ip,
             destination_port=destination_port
         )
+
+        # Mission configuration service
+        self.set_config_client = self.create_client(
+            SetMissionConfig, '/mission/set_config')
+        self.pending_config_requests = set()
+
+        # Operator-authorized takeoff service
+        self.start_takeoff_client = self.create_client(
+            Trigger, '/mission/takeoff')
+        self.pending_takeoff_requests = set()
+
+        # Incoming GCS command handling
+        self.declare_parameter('command_poll_interval_sec', 0.1)
+
+        self.command_poll_interval = float(
+            self.get_parameter('command_poll_interval_sec').value)
+
+        if self.command_poll_interval <= 0:
+            raise ValueError("Command polling interval must be positive")
+
+        self.current_mission_phase = None
+        self.command_poll_timer = None
 
         # Subscribe to aircraft telemetry.
         self.state_subscriber = self.create_subscription(
@@ -258,6 +285,16 @@ class GCSBackend(Node):
 
         phase_name = phase_names.get(msg.phase, f'UNKNOWN_{msg.phase}')
 
+        # Enable command reception only during READY.
+        self.current_mission_phase = int(msg.phase)
+
+        if msg.phase in (MissionState.READY, MissionState.TAKEOFF):
+            if not self.command_poll_timer:
+                self.get_logger().info("Starting poll for READY command")
+                self.start_command_polling()
+        else:
+            self.stop_command_polling()
+
         mission_packet = {
             'type': 'mission_state',
             'protocol_version': 1,
@@ -285,6 +322,297 @@ class GCSBackend(Node):
         except OSError as error:
             self.get_logger().error(
                 f'Mission state UDP transmission failed: {error}')
+
+    def start_command_polling(self):
+        """Start receiving GCS commands."""
+
+        if self.command_poll_timer is not None:
+            return
+
+        # Discard commands that arrived before this phase.
+        while self.udp_sender.receive() is not None:
+            pass
+
+        self.command_poll_timer = self.create_timer(
+            self.command_poll_interval, self.poll_udp_commands)
+
+        self.get_logger().info("GCS command reception enabled")
+
+    def stop_command_polling(self):
+        """Stop receiving GCS commands."""
+
+        if self.command_poll_timer is None:
+            return
+
+        self.destroy_timer(self.command_poll_timer)
+        self.command_poll_timer = None
+
+        self.get_logger().info("GCS command reception disabled")
+
+    def poll_udp_commands(self):
+        """Poll for incoming UDP commands while READY."""
+
+        if self.current_mission_phase not in (MissionState.READY, MissionState.TAKEOFF):
+            self.stop_command_polling()
+            return
+
+        # Process a bounded number of packets per timer invocation.
+        for _ in range(32):
+            received = self.udp_sender.receive()
+
+            if received is None:
+                break
+
+            payload, remote_address = received
+
+            decoded_payload = payload.decode('utf-8', errors='replace')
+
+            self.get_logger().info(
+                f"UDP packet received from {remote_address}: {decoded_payload}")
+
+            self.handle_udp_command(payload, remote_address)
+
+    def handle_udp_command(self, payload, remote_address):
+        """Decode and inspect an incoming GCS command."""
+        self.get_logger().info("Handling")
+
+        try:
+            packet = json.loads(payload.decode('utf-8'))
+
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            self.get_logger().warning(f"Invalid UDP command packet: {error}")
+            return
+
+        if not isinstance(packet, dict):
+            self.get_logger().warning("Ignoring UDP packet: expected a JSON object")
+            return
+
+        if packet.get('type') != 'command':
+            self.get_logger().warning(
+                f"Ignoring unsupported packet type: {packet.get('type')}")
+            return
+
+        command = packet.get('cmd')
+        request_id = packet.get('request_id')
+
+        if command in ('set_mission_config', 'SET_MISSION_CONFIG'):
+            if self.current_mission_phase != MissionState.READY:
+                self.send_command_response(
+                    remote_address, request_id, False, 'Mission configuration is only accepted during READY')
+                return
+            self.handle_set_config_command(packet, remote_address)
+        elif command in ('start_takeoff', 'START_TAKEOFF'):
+            if self.current_mission_phase != MissionState.TAKEOFF:
+                self.send_takeoff_command_response(
+                    remote_address, request_id, False, 'Takeoff is only authorized during TAKEOFF')
+                return
+
+            self.handle_start_takeoff_command(packet, remote_address)
+        else:
+            self.get_logger().warning(f'Unsupported GCS command : {command}')
+
+        self.get_logger().info(
+            f"Mission configuration command received "
+            f"from {remote_address}: {packet}"
+        )
+
+    def handle_set_config_command(self, packet, remote_address):
+        """Forward mission configuration to the mission manager."""
+
+        request_id = packet.get('request_id')
+
+        if not isinstance(request_id, str) or not request_id.strip():
+            self.send_command_response(
+                remote_address, None, False, 'A valid request_id is required')
+            return
+
+        request_key = (remote_address, request_id)
+
+        if request_key in self.pending_config_requests:
+            self.get_logger().warning(
+                f'Duplicate pending configuration request: {request_id}')
+            return
+
+        # Confirm the ROS service is available.
+        if not self.set_config_client.service_is_ready():
+            self.send_command_response(
+                remote_address, request_id, False, 'Mission configuration service is unavailable')
+            return
+
+        try:
+            request = SetMissionConfig.Request()
+
+            request.request_id = request_id
+            request.exploration_altitude_m = float(
+                packet['exploration_altitude_m']
+            )
+            request.mission_duration_sec = int(
+                packet['mission_duration_sec']
+            )
+
+            self.pending_config_requests.add(request_key)
+
+            future = self.set_config_client.call_async(request)
+
+            future.add_done_callback(
+                lambda completed_future: self.set_config_response_callback(
+                    completed_future, remote_address, request_id, request_key
+                )
+            )
+
+            self.get_logger().info(
+                f'Forwarded mission configuration request: {request_id}'
+            )
+
+        except (KeyError, TypeError, ValueError, OverflowError) as error:
+            self.send_command_response(
+                remote_address, request_id, False,
+                f'Invalid configuration packet: {error}',
+            )
+
+    def set_config_response_callback(self, future, remote_address, request_id, request_key):
+        """Handle the mission manager's configuration response."""
+
+        try:
+            response = future.result()
+
+            self.send_command_response(
+                remote_address,
+                request_id,
+                response.accepted,
+                response.message,
+                response.config_revision,
+            )
+
+        except Exception as error:
+            self.get_logger().error(
+                f'Mission configuration service failed: {error}')
+
+            self.send_command_response(
+                remote_address,
+                request_id,
+                False,
+                'Mission manager service call failed',
+            )
+
+        finally:
+            self.pending_config_requests.discard(request_key)
+
+    def send_command_response(
+        self,
+        remote_address,
+        request_id,
+        accepted,
+        message,
+        config_revision=0,
+    ):
+        """Send the service result back to the GCS server."""
+
+        response_packet = {
+            'type': 'command_response',
+            'protocol_version': 1,
+            'cmd': 'set_mission_config',
+            'request_id': request_id,
+            'accepted': bool(accepted),
+            'message': message,
+            'config_revision': int(config_revision),
+        }
+
+        try:
+            self.udp_sender.send_to(response_packet, remote_address)
+
+        except OSError as error:
+            self.get_logger().error(
+                f'Failed to send command response to GCS: {error}'
+            )
+
+    def handle_start_takeoff_command(self, packet, remote_address):
+        """Forward operator-authorized takeoff to Mission Manager."""
+
+        request_id = packet.get('request_id')
+
+        if not isinstance(request_id, str) or not request_id.strip():
+            self.send_takeoff_command_response(
+                remote_address, None, False, 'A valid request_id is required')
+            return
+
+        request_key = (remote_address, request_id)
+
+        if request_key in self.pending_takeoff_requests:
+            self.send_takeoff_command_response(
+                remote_address, request_id, False, 'This takeoff request is already pending')
+            return
+
+        if not self.start_takeoff_client.service_is_ready():
+            self.send_takeoff_command_response(
+                remote_address, request_id, False, 'Mission Manager takeoff service is unavailable')
+            return
+
+        try:
+            request = Trigger.Request()
+
+            self.pending_takeoff_requests.add(request_key)
+
+            future = self.start_takeoff_client.call_async(request)
+
+            future.add_done_callback(
+                lambda completed_future:
+                    self.start_takeoff_response_callback(
+                        completed_future,
+                        remote_address,
+                        request_id,
+                        request_key,
+                    )
+            )
+
+            self.get_logger().info(
+                f'Operator takeoff authorization forwarded: {request_id}')
+
+        except Exception as error:
+            self.pending_takeoff_requests.discard(request_key)
+
+            self.send_takeoff_command_response(
+                remote_address, request_id, False, f'Failed to submit takeoff authorization: {error}')
+
+    def start_takeoff_response_callback(self, future, remote_address, request_id, request_key):
+        """Handle Mission Manager's takeoff authorization response."""
+
+        try:
+            response = future.result()
+
+            self.send_takeoff_command_response(
+                remote_address, request_id, response.success, response.message)
+
+        except Exception as error:
+            self.get_logger().error(
+                f'Takeoff authorization service failed: {error}')
+
+            self.send_takeoff_command_response(
+                remote_address,
+                request_id,
+                False,
+                'Mission Manager takeoff service call failed',
+            )
+
+        finally:
+            self.pending_takeoff_requests.discard(request_key)
+
+    def send_takeoff_command_response(self, remote_address, request_id, accepted, message):
+        response_packet = {
+            'type': 'command_response',
+            'protocol_version': 1,
+            'cmd': 'start_takeoff',
+            'request_id': request_id,
+            'accepted': bool(accepted),
+            'message': message,
+        }
+
+        try:
+            self.udp_sender.send_to(response_packet, remote_address)
+
+        except OSError as error:
+            self.get_logger().error(
+                f'Failed to send takeoff response: {error}')
 
 
 def main(args=None):
