@@ -1,3 +1,4 @@
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import (
@@ -15,19 +16,22 @@ def generate_launch_description():
     bringup_share = FindPackageShare('drone_bringup')
 
     workspace_root = PathJoinSubstitution(
-        [bringup_share, '..', '..', '..', '..'])
+        [bringup_share, '..', '..', '..', '..']
+    )
 
-    # YOLO must use the virtual environment containing Ultralytics.
-    default_perception_python = PathJoinSubstitution(
-        [workspace_root, 'ai_env', 'bin', 'python3',])
+    # Shared Python interpreter for all NIDAR ROS nodes.
+    default_python = PathJoinSubstitution(
+        [workspace_root, 'virtual_env', 'bin', 'python3']
+    )
 
-    perception_python = LaunchConfiguration('perception_python')
+    python_executable = LaunchConfiguration('python_executable')
 
     return LaunchDescription([
+
         DeclareLaunchArgument(
-            'perception_python',
-            default_value=default_perception_python,
-            description='Python interpreter for the YOLO perception node',
+            'python_executable',
+            default_value=default_python,
+            description='Python interpreter for all NIDAR ROS nodes',
         ),
 
         # MAVLink bridge
@@ -35,6 +39,7 @@ def generate_launch_description():
             package='drone_mavlink',
             executable='mavlink_bridge',
             name='mavlink_bridge',
+            prefix=python_executable,
             output='screen',
         ),
 
@@ -43,15 +48,16 @@ def generate_launch_description():
             package='drone_sensors',
             executable='camera_driver',
             name='camera_driver',
+            prefix=python_executable,
             output='screen',
         ),
 
-        # YOLO perception - explicitly use ai_env Python
+        # Object detection
         Node(
             package='drone_perception',
             executable='object_detector',
             name='object_detector',
-            prefix=perception_python,
+            prefix=python_executable,
             output='screen',
         ),
 
@@ -60,6 +66,7 @@ def generate_launch_description():
             package='drone_mission',
             executable='health_monitor',
             name='health_monitor',
+            prefix=python_executable,
             output='screen',
         ),
 
@@ -68,6 +75,7 @@ def generate_launch_description():
             package='drone_mission',
             executable='mission_manager',
             name='mission_manager',
+            prefix=python_executable,
             output='screen',
         ),
 
@@ -76,6 +84,7 @@ def generate_launch_description():
             package='drone_gcs',
             executable='gcs_backend',
             name='gcs_backend',
+            prefix=python_executable,
             output='screen',
         ),
 
@@ -84,6 +93,7 @@ def generate_launch_description():
             package='drone_gcs',
             executable='camera_streamer',
             name='camera_streamer',
+            prefix=python_executable,
             output='screen',
         ),
 

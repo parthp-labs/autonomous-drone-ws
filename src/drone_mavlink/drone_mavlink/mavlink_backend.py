@@ -337,8 +337,7 @@ class MavlinkBackend:
 
         # Require fresh local-position telemetry.
         if self.last_local_position_time is None or time.monotonic() - self.last_local_position_time > 1.0:
-            raise RuntimeError(
-                "Local position telemetry is unavailable or stale")
+            raise RuntimeError("Local position telemetry is unavailable or stale")
 
         # Send MAV_CMD_NAV_TAKEOFF over the existing MAVLink connection.
         self.connection.mav.command_long_send(
