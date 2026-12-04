@@ -9,7 +9,7 @@ pymavlink==2.4.50
 
 # Numerical computing and computer vision
 numpy==1.26.4
-opencv-python==5.1.0.95
+opencv-python==4.11.0.86
 
 # Deep learning and perception (CPU)
 torch==2.15.0+cpu
