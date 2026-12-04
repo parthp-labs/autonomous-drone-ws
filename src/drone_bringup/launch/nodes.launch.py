@@ -1,4 +1,4 @@
-
+import os
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import (
@@ -21,7 +21,7 @@ def generate_launch_description():
 
     # Shared Python interpreter for all NIDAR ROS nodes.
     default_python = PathJoinSubstitution(
-        [workspace_root, 'virtual_env', 'bin', 'python3']
+        [os.path.expanduser('~'), 'nidar-venv', 'bin', 'python3']
     )
 
     python_executable = LaunchConfiguration('python_executable')
