@@ -29,7 +29,7 @@ class MavlinkBridge(Node):
         super().__init__('mavlink_bridge')
 
         # MAVLink connection configuration
-        self.declare_parameter("connection_string", "udpin:127.0.0.1:14551")
+        self.declare_parameter("connection_string", "/dev/ttyAMA0")
         self.declare_parameter("baud", 57600)
 
         connection_string = self.get_parameter('connection_string').value

@@ -37,7 +37,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'mavlink_connection_string',
-            default_value='udpin:127.0.0.1:14551',
+            default_value='/dev/AMA0',
             description='MAVLink connection string (SITL or hardware)',
         ),
         DeclareLaunchArgument(
