@@ -37,7 +37,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'mavlink_connection_string',
-            default_value='/dev/AMA0',
+            default_value='/dev/ttyAMA0',
             description='MAVLink connection string (SITL or hardware)',
         ),
         DeclareLaunchArgument(
