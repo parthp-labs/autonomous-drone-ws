@@ -30,7 +30,10 @@ class MavlinkBridge(Node):
 
         # MAVLink connection configuration
         self.declare_parameter("connection_string", "udpin:127.0.0.1:14551")
+        self.declare_parameter("baud", 57600)
+
         connection_string = self.get_parameter('connection_string').value
+        baud = int(self.get_parameter('baud').value)
 
         # Shared subsystem status publisher
         self.status = SubsystemStatusPublisher(self, "mavlink")
@@ -41,7 +44,7 @@ class MavlinkBridge(Node):
         self.command_disabled_warning_logged = False
 
         # MAVLink telemetry backend
-        self.mavlink_backend = MavlinkBackend(connection_string)
+        self.mavlink_backend = MavlinkBackend(connection_string,baud=baud)
 
         self.get_logger().info(f'Connecting to ArduPilot: {connection_string}')
 

@@ -25,6 +25,8 @@ def generate_launch_description():
     )
 
     python_executable = LaunchConfiguration('python_executable')
+    mavlink_connection_string = LaunchConfiguration('mavlink_connection_string')
+    mavlink_baud = LaunchConfiguration('mavlink_baud')
 
     return LaunchDescription([
 
@@ -33,6 +35,16 @@ def generate_launch_description():
             default_value=default_python,
             description='Python interpreter for all NIDAR ROS nodes',
         ),
+        DeclareLaunchArgument(
+            'mavlink_connection_string',
+            default_value='udpin:127.0.0.1:14551',
+            description='MAVLink connection string (SITL or hardware)',
+        ),
+        DeclareLaunchArgument(
+            'mavlink_baud',
+            default_value='57600',
+            description='MAVLink serial baud rate',
+        ),
 
         # MAVLink bridge
         Node(
@@ -40,6 +52,10 @@ def generate_launch_description():
             executable='mavlink_bridge',
             name='mavlink_bridge',
             prefix=python_executable,
+            parameters=[{
+                'connection_string': mavlink_connection_string,
+                'baud': mavlink_baud,
+            }],
             output='screen',
         ),
 

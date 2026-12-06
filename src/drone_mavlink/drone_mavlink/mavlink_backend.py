@@ -43,8 +43,8 @@ class MavlinkBackend:
     ARMING_CHECKS_FAILED = 2
     """Receive telemetry from an ArduPilot MAVLink connection."""
 
-    def __init__(self, connection_string):
-        self.connection = mavutil.mavlink_connection(connection_string)
+    def __init__(self, connection_string, baud=57600):
+        self.connection = mavutil.mavlink_connection(connection_string, baud=baud)
 
         self.attitude_rpy = (0.0, 0.0, 0.0)
         self.flight_mode = 'UNKNOWN'
