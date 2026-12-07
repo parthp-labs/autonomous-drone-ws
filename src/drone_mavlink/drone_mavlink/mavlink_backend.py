@@ -81,6 +81,23 @@ class MavlinkBackend:
 
         self.connected = True
         self._update_heartbeat(heartbeat)
+        
+        # Request telemetry streams required by the backend.
+        telemetry_streams = (
+            (mavutil.mavlink.MAV_DATA_STREAM_EXTRA1, 10),
+            (mavutil.mavlink.MAV_DATA_STREAM_EXTENDED_STATUS, 2),
+            (mavutil.mavlink.MAV_DATA_STREAM_POSITION, 5),
+            (mavutil.mavlink.MAV_DATA_STREAM_EXTRA3, 2),
+        )
+
+        for stream_id, rate_hz in telemetry_streams:
+            self.connection.mav.request_data_stream_send(
+                self.connection.target_system,
+                self.connection.target_component,
+                stream_id,
+                rate_hz,
+                1,
+            )
         return True
 
     def read_telemetry(self):
@@ -269,7 +286,7 @@ class MavlinkBackend:
             raise ValueError(f"Unsupported ArduCopter mode: {mode}")
 
         self.connection.set_mode_apm(mode)
-
+        
     def request_arm(self):
         """Request vehicle arming through the existing MAVLink connection."""
 
