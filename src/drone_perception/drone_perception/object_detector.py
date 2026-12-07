@@ -23,7 +23,7 @@ class ObjectDetector(Node):
     def __init__(self):
         super().__init__('object_detector')
 
-        self.status = SubsystemStatusPublisher(self, "yolo")
+        self.status = SubsystemStatusPublisher(self, "perception")
 
         self.model = None
         self.model_initialized = False

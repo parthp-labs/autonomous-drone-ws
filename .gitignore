@@ -26,3 +26,7 @@ __pycache__/
 
 # Local environment
 .env
+
+# Local Raspberry Pi / development Python environments
+virtual_env/
+.venv_cache/

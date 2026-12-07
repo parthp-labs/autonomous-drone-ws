@@ -43,8 +43,8 @@ class MavlinkBackend:
     ARMING_CHECKS_FAILED = 2
     """Receive telemetry from an ArduPilot MAVLink connection."""
 
-    def __init__(self, connection_string):
-        self.connection = mavutil.mavlink_connection(connection_string)
+    def __init__(self, connection_string, baud=57600):
+        self.connection = mavutil.mavlink_connection(connection_string, baud=baud)
 
         self.attitude_rpy = (0.0, 0.0, 0.0)
         self.flight_mode = 'UNKNOWN'
@@ -269,6 +269,95 @@ class MavlinkBackend:
             raise ValueError(f"Unsupported ArduCopter mode: {mode}")
 
         self.connection.set_mode_apm(mode)
+
+    def request_arm(self):
+        """Request vehicle arming through the existing MAVLink connection."""
+
+        if not self.connected:
+            raise RuntimeError("MAVLink vehicle is disconnected")
+
+        if self.armed:
+            if self.flight_mode != 'GUIDED':
+                self.request_flight_mode('GUIDED')
+
+                return ("Vehicle already armed; GUIDED mode requested. ""Awaiting mode confirmation.")
+
+            return "Vehicle already armed in GUIDED mode"
+
+        # Require positively confirmed healthy pre-arm checks.
+        if self.arming_checks_status != self.ARMING_CHECKS_OK:
+            reason = (
+                self.prearm_message or "Pre-arm checks are not confirmed healthy")
+            raise RuntimeError(reason)
+
+        mode_change_requested = False
+
+        # Request GUIDED mode if necessary.
+        if self.flight_mode != 'GUIDED':
+            self.request_flight_mode('GUIDED')
+            mode_change_requested = True
+
+        # Standard arm command. No force-arm parameter.
+        self.connection.mav.command_long_send(
+            self.connection.target_system,
+            self.connection.target_component,
+            mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,
+            0,
+            1.0,  # Arm
+            0.0,  # Normal arming; do not force
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        )
+
+        if mode_change_requested:
+            return ("GUIDED mode requested and ARM command transmitted;" "awaiting vehicle confirmation.")
+
+        return "ARM command transmitted; awaiting vehicle confirmation."
+
+    def request_takeoff(self, target_altitude_m):
+        """Request vertical takeoff in GUIDED mode."""
+
+        target_altitude_m = float(target_altitude_m)
+
+        if not math.isfinite(target_altitude_m) or target_altitude_m <= 0:
+            raise ValueError("Takeoff altitude must be positive and finite")
+
+        if not self.connected:
+            raise RuntimeError("MAVLink vehicle is disconnected")
+
+        if not self.armed:
+            raise RuntimeError("Cannot take off: vehicle is not armed")
+
+        if self.flight_mode != 'GUIDED':
+            raise RuntimeError(
+                f"Cannot take off: expected GUIDED, got {self.flight_mode}")
+
+        # Require fresh local-position telemetry.
+        if self.last_local_position_time is None or time.monotonic() - self.last_local_position_time > 1.0:
+            raise RuntimeError("Local position telemetry is unavailable or stale")
+
+        # Send MAV_CMD_NAV_TAKEOFF over the existing MAVLink connection.
+        self.connection.mav.command_long_send(
+            self.connection.target_system,
+            self.connection.target_component,
+            mavutil.mavlink.MAV_CMD_NAV_TAKEOFF,
+            0,
+            0.0,                   # Minimum pitch
+            0.0,                   # Unused
+            0.0,                   # Unused
+            float('nan'),          # No explicit yaw request
+            0.0,                   # Latitude: current location
+            0.0,                   # Longitude: current location
+            target_altitude_m,     # Target altitude in metres
+        )
+
+        return (
+            f"Takeoff command transmitted; "
+            f"target altitude: {target_altitude_m:.2f} m"
+        )
 
     def close(self):
         self.connected = False

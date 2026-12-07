@@ -1,0 +1,12 @@
+# Request
+string request_id
+
+float32 exploration_altitude_m
+uint32 mission_duration_sec
+
+---
+
+# Response
+bool accepted
+string message
+uint64 config_revision

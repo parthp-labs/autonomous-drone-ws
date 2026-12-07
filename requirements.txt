@@ -1,0 +1,17 @@
+# NIDAR Python dependencies
+# Target: Ubuntu 24.04, Python 3.12, x86-64 and ARM64
+
+# PyTorch CPU wheel repository
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+# MAVLink communication
+pymavlink==2.4.50
+
+# Numerical computing and computer vision
+numpy==1.26.4
+opencv-python==4.11.0.86
+
+# Deep learning and perception (CPU)
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
+ultralytics==8.4.218
