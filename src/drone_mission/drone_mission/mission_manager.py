@@ -111,6 +111,12 @@ class MissionManager(Node):
             self.set_mission_config_callback,
         )
 
+        self.arm_service = self.create_service(
+            Trigger,
+            '/mission/arm',
+            self.start_arm_callback,
+        )
+
         self.start_takeoff_service = self.create_service(
             Trigger,
             '/mission/takeoff',
@@ -373,7 +379,6 @@ class MissionManager(Node):
             self.get_logger().warning(
                 f"Mission configuration rejected: {response.message}")
 
-        self.try_start_mission()
         return response
 
     def arm_response_callback(self, future):
@@ -524,6 +529,33 @@ class MissionManager(Node):
 
         response.success = submitted
         response.message = "Takeoff request submitted to MAVLink Bridge" if submitted else self.status_text
+
+        return response
+
+    def start_arm_callback(self, request, response):
+        """Accept explicit operator authorization for arming."""
+
+        del request
+
+        if self.current_phase != MissionState.READY:
+            response.success = False
+            response.message = "ARM authorization is only accepted during READY"
+            return response
+
+        if self.mission_config is None:
+            response.success = False
+            response.message = "Mission configuration is missing"
+            return response
+
+        if self.arm_request_pending or self.arm_request_accepted or self.vehicle_armed:
+            response.success = False
+            response.message = "An ARM request is already pending, accepted or vehicle is armed"
+            return response
+
+        submitted = self.try_start_mission()
+
+        response.success = submitted
+        response.message = ("ARM request submitted to MAVLink Bridge" if submitted else self.status_text)
 
         return response
 

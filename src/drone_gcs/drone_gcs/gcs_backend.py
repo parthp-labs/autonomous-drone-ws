@@ -108,6 +108,11 @@ class GCSBackend(Node):
         self.set_config_client = self.create_client(
             SetMissionConfig, '/mission/set_config')
         self.pending_config_requests = set()
+        
+        # Operator-authorized ARM service
+        self.start_arm_client = self.create_client(
+            Trigger, '/mission/arm')
+        self.pending_arm_requests = set()
 
         # Operator-authorized takeoff service
         self.start_takeoff_client = self.create_client(
@@ -408,6 +413,17 @@ class GCSBackend(Node):
                 return
 
             self.handle_start_takeoff_command(packet, remote_address)
+        elif command in ('start_arm', 'START_ARM'):
+            if self.current_mission_phase != MissionState.READY:
+                self.send_arm_command_response(
+                    remote_address,
+                    request_id,
+                    False,
+                    'Arming is only authorized during READY'
+                )
+                return
+
+            self.handle_start_arm_command(packet, remote_address)
         else:
             self.get_logger().warning(f'Unsupported GCS command : {command}')
 
@@ -524,6 +540,116 @@ class GCSBackend(Node):
         except OSError as error:
             self.get_logger().error(
                 f'Failed to send command response to GCS: {error}'
+            )
+
+    def handle_start_arm_command(self, packet, remote_address):
+        """Forward operator-authorized ARM request to Mission Manager."""
+
+        request_id = packet.get('request_id')
+
+        if not isinstance(request_id, str) or not request_id.strip():
+            self.send_arm_command_response(
+                remote_address, None, False,
+                'A valid request_id is required')
+            return
+
+        request_key = (remote_address, request_id)
+
+        if request_key in self.pending_arm_requests:
+            self.send_arm_command_response(
+                remote_address, request_id, False,
+                'This ARM request is already pending')
+            return
+
+        if not self.start_arm_client.service_is_ready():
+            self.send_arm_command_response(
+                remote_address, request_id, False,
+                'Mission Manager ARM service is unavailable')
+            return
+
+        try:
+            request = Trigger.Request()
+
+            self.pending_arm_requests.add(request_key)
+
+            future = self.start_arm_client.call_async(request)
+
+            future.add_done_callback(
+                lambda completed_future:
+                    self.start_arm_response_callback(
+                        completed_future,
+                        remote_address,
+                        request_id,
+                        request_key
+                    )
+            )
+
+            self.get_logger().info(
+                f'Operator ARM authorization forwarded: {request_id}'
+            )
+
+        except Exception as error:
+            self.pending_arm_requests.discard(request_key)
+
+            self.send_arm_command_response(
+                remote_address,
+                request_id,
+                False,
+                f'Failed to submit ARM authorization: {error}'
+            )
+
+    def start_arm_response_callback(self, future, remote_address, request_id, request_key):
+        """Handle Mission Manager's ARM authorization response."""
+
+        try:
+            response = future.result()
+
+            self.send_arm_command_response(
+                remote_address,
+                request_id,
+                response.success,
+                response.message
+            )
+
+            self.get_logger().info(
+                f'ARM authorization response: {response.message}'
+            )
+
+        except Exception as error:
+            self.get_logger().error(
+                f'ARM authorization service failed: {error}'
+            )
+
+            self.send_arm_command_response(
+                remote_address,
+                request_id,
+                False,
+                'Mission Manager ARM service call failed'
+            )
+
+        finally:
+            self.pending_arm_requests.discard(request_key)
+
+    def send_arm_command_response(
+        self, remote_address, request_id, accepted, message
+    ):
+        """Send ARM authorization result back to GCS."""
+
+        response_packet = {
+            'type': 'command_response',
+            'protocol_version': 1,
+            'cmd': 'start_arm',
+            'request_id': request_id,
+            'accepted': bool(accepted),
+            'message': message,
+        }
+
+        try:
+            self.udp_sender.send_to(response_packet, remote_address)
+
+        except OSError as error:
+            self.get_logger().error(
+                f'Failed to send ARM response: {error}'
             )
 
     def handle_start_takeoff_command(self, packet, remote_address):
