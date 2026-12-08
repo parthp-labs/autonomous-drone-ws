@@ -378,16 +378,15 @@ class MissionManager(Node):
         if not response.accepted:
             self.get_logger().warning(
                 f"Mission configuration rejected: {response.message}")
-            
-        self.transition_to(MissionState.ARMING, "Moving to arm stage", "Drone is READY")
-
+        
+        self.transition_to(MissionState.ARMING, "Mission in ARM stage", "Mission parameters successfully set")
+        
         return response
 
     def arm_response_callback(self, future):
         """Handle the MAVLink ARM service response."""
 
         self.arm_request_pending = False
-
         if self.current_phase != MissionState.ARMING:
             return
 
@@ -414,9 +413,9 @@ class MissionManager(Node):
 
         self.arm_request_accepted = True
 
-        self.status_text = (
-            "ARM command accepted; waiting for vehicle confirmation")
+        self.status_text = ("ARM command accepted; vehicle is armed")
         self.transition_reason = response.message
+        self.transition_to(MissionState.TAKEOFF, "Mission is in TAKEOFF stage", "Vehicle has been successfully armed")
 
         self.publish_state()
 
@@ -539,9 +538,9 @@ class MissionManager(Node):
 
         del request
 
-        if self.current_phase != MissionState.READY:
+        if self.current_phase != MissionState.ARMING:
             response.success = False
-            response.message = "ARM authorization is only accepted during READY"
+            response.message = "ARM authorization is only accepted during ARMING stage"
             return response
 
         if self.mission_config is None:
@@ -564,17 +563,17 @@ class MissionManager(Node):
     def try_start_mission(self):
         """Request vehicle arming after mission configuration."""
 
-        if self.current_phase != MissionState.READY:
-            self.get_logger().warning("Cannot start mission: manager is not in READY")
+        if self.current_phase != MissionState.ARMING:
+            self.get_logger().warning("Cannot start mission: manager is not in ARMING stage")
             return False
 
-        if self.mission_config is None:
-            self.get_logger().warning("Cannot start mission: configuration is missing")
-            return False
+        # if self.mission_config is None:
+        #     self.get_logger().warning("Cannot start mission: configuration is missing")
+        #     return False
 
-        if self.arm_request_pending:
-            self.get_logger().warning("An ARM request is already pending")
-            return False
+        # if self.arm_request_pending:
+        #     self.get_logger().warning("An ARM request is already pending")
+        #     return False
 
         # Verify actual vehicle connection.
         if not self.vehicle_connected:
@@ -593,12 +592,12 @@ class MissionManager(Node):
         self.arm_request_pending = True
         self.arm_request_accepted = False
 
-        # Publish ARMING immediately.
-        self.transition_to(
-            MissionState.ARMING,
-            "Requesting vehicle arming",
-            "Mission configuration validated",
-        )
+        # # Publish ARMING immediately.
+        # self.transition_to(
+        #     MissionState.ARMING,
+        #     "Requesting vehicle arming",
+        #     "Mission configuration validated",
+        # )
 
         request = Trigger.Request()
 

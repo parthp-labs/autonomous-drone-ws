@@ -357,7 +357,7 @@ class GCSBackend(Node):
     def poll_udp_commands(self):
         """Poll for incoming UDP commands while READY."""
 
-        if self.current_mission_phase not in (MissionState.READY, MissionState.TAKEOFF):
+        if self.current_mission_phase not in (MissionState.READY, MissionState.ARMING, MissionState.TAKEOFF):
             self.stop_command_polling()
             return
 
@@ -414,12 +414,12 @@ class GCSBackend(Node):
 
             self.handle_start_takeoff_command(packet, remote_address)
         elif command in ('start_arm', 'START_ARM'):
-            if self.current_mission_phase != MissionState.READY:
+            if self.current_mission_phase != MissionState.ARMING:
                 self.send_arm_command_response(
                     remote_address,
                     request_id,
                     False,
-                    'Arming is only authorized during READY'
+                    'Arming is only authorized during ARM stage'
                 )
                 return
 
