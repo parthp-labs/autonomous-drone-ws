@@ -293,7 +293,7 @@ class GCSBackend(Node):
         # Enable command reception only during READY.
         self.current_mission_phase = int(msg.phase)
 
-        if msg.phase in (MissionState.READY, MissionState.TAKEOFF):
+        if msg.phase in (MissionState.READY, MissionState.ARMING, MissionState.TAKEOFF):
             if not self.command_poll_timer:
                 self.get_logger().info("Starting poll for READY command")
                 self.start_command_polling()
