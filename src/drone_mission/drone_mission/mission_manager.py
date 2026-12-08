@@ -378,6 +378,8 @@ class MissionManager(Node):
         if not response.accepted:
             self.get_logger().warning(
                 f"Mission configuration rejected: {response.message}")
+            
+        self.transition_to(MissionState.ARMING, "Moving to arm stage", "Drone is READY")
 
         return response
 
