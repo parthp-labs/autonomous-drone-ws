@@ -166,8 +166,8 @@ class MissionManager(Node):
         self.transition_to(MissionState.SYSTEM_CHECK, "Mission manager interfaces initialized",
                            "Initialization completed successfully")
 
-        self.status.publish(SubsystemStatus.INITIALIZED,
-                            "Mission manager initialized successfully")
+        self.status.publish(SubsystemStatus.INITIALIZED, "Mission manager initialized successfully")
+        self.status.publish(SubsystemStatus.WORKING, "Mission Manager is monitoring mission state and subsystem health")
         self.get_logger().info("Mission manager initialized successfully")
 
     def transition_to(self, phase, status_text, reason):
@@ -224,6 +224,8 @@ class MissionManager(Node):
             SubsystemStatus.STARTING: 'STARTING',
             SubsystemStatus.INITIALIZED: 'INITIALIZED',
             SubsystemStatus.FAILED: 'FAILED',
+            SubsystemStatus.WORKING: 'WORKING',
+            SubsystemStatus.OFFLINE: 'OFFLINE',
         }
 
         state_name = state_names.get(
@@ -296,9 +298,8 @@ class MissionManager(Node):
             if status is None:
                 waiting_subsystems.append(f'{subsystem} (NO REPORT)')
 
-            elif status['state'] != SubsystemStatus.INITIALIZED:
-                waiting_subsystems.append(
-                    f"{subsystem} ({status['state_name']})")
+            elif status['state'] not in (SubsystemStatus.INITIALIZED, SubsystemStatus.WORKING):
+                waiting_subsystems.append(f"{subsystem} ({status['state_name']})")
 
         # At least one mandatory subsystem is not ready.
         if waiting_subsystems:

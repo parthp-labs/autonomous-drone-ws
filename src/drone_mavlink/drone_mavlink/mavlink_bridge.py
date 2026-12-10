@@ -39,6 +39,7 @@ class MavlinkBridge(Node):
         self.status = SubsystemStatusPublisher(self, "mavlink")
 
         self.mavlink_initialized = False
+        self.mavlink_working = False
 
         self.declare_parameter('enable_velocity_commands', False)
         self.command_disabled_warning_logged = False
@@ -282,6 +283,11 @@ class MavlinkBridge(Node):
         state_msg.prearm_message = (self.mavlink_backend.prearm_message)
 
         self.drone_state_publisher.publish(state_msg)
+        if self.mavlink_backend.connected and not self.mavlink_working:
+            self.mavlink_working = True
+
+            self.status.publish(SubsystemStatus.WORKING, "MAVLink bridge is actively publishing drone telemetry")
+            self.get_logger().info("MAVLink subsystem is now WORKING")
 
     def arm_callback(self, request, response):
         """Handle mission manager's ARM request."""

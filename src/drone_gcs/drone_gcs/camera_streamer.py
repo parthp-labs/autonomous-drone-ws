@@ -34,7 +34,6 @@ class FrameBuffer:
                 lambda: self.sequence > last_sequence, timeout=timeout)
             return self.sequence, self.jpeg_frame
 
-
 class MJPEGRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
@@ -82,6 +81,10 @@ class MJPEGRequestHandler(BaseHTTPRequestHandler):
                 self.wfile.write(jpeg_frame)
                 self.wfile.write(b'\r\n')
                 self.wfile.flush()
+                if not self.server.stream_working:
+                    self.server.stream_working = True
+
+                    self.server.status.publish(SubsystemStatus.WORKING,"Camera stream is actively serving frames")
 
                 last_sequence = sequence
 
@@ -110,6 +113,10 @@ class CameraStreamer(Node):
 
         self.status = SubsystemStatusPublisher(self, "camera_streamer")
         self.stream_initialized = False
+        self.stream_working = False
+        
+        self.stream_working = False
+        self.stream_status_timer = self.create_timer(0.5, self.check_stream_status)
 
         self.declare_parameter('image_topic', '/camera/image_raw')
 
@@ -183,7 +190,12 @@ class CameraStreamer(Node):
         except Exception as error:
             self.get_logger().error(f'Camera frame processing failed: {error}')
 
+    def check_stream_status(self):
+        if self.stream_initialized and not self.stream_working:
+            self.stream_working = True
 
+            self.status.publish(SubsystemStatus.WORKING,"Camera streamer is operational and processing frames")
+            
 def main(args=None):
     rclpy.init(args=args)
 

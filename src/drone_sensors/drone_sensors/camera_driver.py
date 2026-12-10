@@ -26,7 +26,7 @@ class CameraDriver(Node):
                             "Camera driver is initializing")
 
         # Configurable camera parameters
-        self.declare_parameter('camera_index', 0)
+        self.declare_parameter('camera_index', 2)
         self.declare_parameter('image_width', 640)
         self.declare_parameter('image_height', 480)
         self.declare_parameter('fps', 30.0)
@@ -125,17 +125,14 @@ class CameraDriver(Node):
         # First valid frame confirms initialization.
         if not self.camera_initialized:
             self.camera_initialized = True
-
-            self.status.publish(SubsystemStatus.INITIALIZED,
-                                'Camera opened and first valid frame captured')
-
+            self.status.publish(SubsystemStatus.INITIALIZED,'Camera opened and first valid frame captured')
+            self.status.publish(SubsystemStatus.WORKING, 'Camera is capturing frames')
             self.get_logger().info('Camera initialization completed successfully.')
 
-        image_msg = self.bridge.cv2_to_imgmsg(frame, encoding='bgr8',)
+        image_msg = self.bridge.cv2_to_imgmsg(frame, encoding='bgr8')
 
         image_msg.header.stamp = self.get_clock().now().to_msg()
         image_msg.header.frame_id = self.frame_id
-
         self.image_publisher.publish(image_msg)
 
     def destroy_node(self):

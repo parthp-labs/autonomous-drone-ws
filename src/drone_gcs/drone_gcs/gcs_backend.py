@@ -74,6 +74,7 @@ class GCSBackend(Node):
         self.status = SubsystemStatusPublisher(self, "gcs_backend")
 
         self.sequence_number = 0
+        self.gcs_working = False
 
         # Configurable UDP destination.
         self.declare_parameter(
@@ -264,6 +265,7 @@ class GCSBackend(Node):
 
         try:
             self.udp_sender.send(telemetry)
+            self.mark_working()
 
         except OSError as error:
             self.get_logger().error(f'UDP transmission failed: {error}')
@@ -740,6 +742,15 @@ class GCSBackend(Node):
             self.get_logger().error(
                 f'Failed to send takeoff response: {error}')
 
+    def mark_working(self):
+        if self.gcs_working:
+            return
+
+        self.gcs_working = True
+
+        self.status.publish(SubsystemStatus.WORKING,"GCS backend is actively communicating")
+
+        self.get_logger().info("GCS backend is now WORKING")
 
 def main(args=None):
     rclpy.init(args=args)

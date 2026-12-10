@@ -27,6 +27,7 @@ class ObjectDetector(Node):
 
         self.model = None
         self.model_initialized = False
+        self.perception_working = False  
 
         self.status.publish(
             SubsystemStatus.STARTING, "Perception subsystem is initializing")
@@ -144,6 +145,12 @@ class ObjectDetector(Node):
             return
 
         result = results[0]
+        
+        if not self.perception_working:
+            self.perception_working = True
+
+            self.status.publish(SubsystemStatus.WORKING, "YOLO inference pipeline is operational")
+            self.get_logger().info("Perception subsystem is now WORKING")
 
         # Prepare detection message
         detection_array = Detection2DArray()
