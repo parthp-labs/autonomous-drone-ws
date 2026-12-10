@@ -378,7 +378,8 @@ class MissionManager(Node):
         if not response.accepted:
             self.get_logger().warning(
                 f"Mission configuration rejected: {response.message}")
-        
+            return False
+            
         self.transition_to(MissionState.ARMING, "Mission in ARM stage", "Mission parameters successfully set")
         
         return response
