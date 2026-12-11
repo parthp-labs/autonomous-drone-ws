@@ -382,7 +382,7 @@ class MissionManager(Node):
 
             self.status_text = "Mission configuration accepted"
             self.transition_reason = (f"Configuration {request_id} accepted")
-
+            
             self.publish_state()
 
             self.get_logger().info(
@@ -391,6 +391,7 @@ class MissionManager(Node):
                 f"duration={duration}s, "
                 f"revision={self.config_revision}"
             )
+            self.transition_to(MissionState.READY, "All required subsystems initialized", "System readiness checks passed")
 
         response.config_revision = self.config_revision
 
