@@ -214,6 +214,14 @@ class MavlinkBridge(Node):
     def publish_telemetry(self):
         # Read available MAVLink messages
         self.mavlink_backend.read_telemetry()
+        
+        # Detect loss of the ArduPilot MAVLink connection.
+        if not self.mavlink_backend.connected and self.mavlink_working:
+            self.mavlink_working = False
+            self.mavlink_initialized = False
+
+            self.status.publish(SubsystemStatus.FAILED, "MAVLink heartbeat lost; ArduPilot connection timed out")
+            self.get_logger().error("MAVLink connection lost. Subsystem reported FAILED.")
 
         # Detect successful initialization after a late heartbeat.
         if (self.mavlink_backend.connected and not self.mavlink_initialized):
