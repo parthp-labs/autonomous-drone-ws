@@ -413,7 +413,7 @@ class GCSBackend(Node):
                     remote_address, request_id, False, 'Mission configuration is only accepted during READY')
                 return
             self.handle_set_config_command(packet, remote_address)
-        if command in ('ready', 'READY'):
+        elif command in ('ready', 'READY'):
             self.handle_ready_command(packet, remote_address)
         elif command in ('start_takeoff', 'START_TAKEOFF'):
             if self.current_mission_phase != MissionState.TAKEOFF:
