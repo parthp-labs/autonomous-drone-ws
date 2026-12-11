@@ -69,7 +69,6 @@ class HealthMonitor(Node):
             status_qos,
         )
         
-
         self.get_logger().info('Health monitor started. Waiting for subsystem reports.')
 
     def status_callback(self, msg: SubsystemStatus):
@@ -78,6 +77,8 @@ class HealthMonitor(Node):
             SubsystemStatus.STARTING: 'STARTING',
             SubsystemStatus.INITIALIZED: 'INITIALIZED',
             SubsystemStatus.FAILED: 'FAILED',
+            SubsystemStatus.WORKING: 'WORKING',
+            SubsystemStatus.OFFLINE: 'OFFLINE',
         }
 
         state_name = state_names.get(msg.state, f'UNKNOWN({msg.state})')
@@ -112,6 +113,9 @@ class HealthMonitor(Node):
             self.offline_reported.discard(msg.subsystem)
         elif msg.state in (SubsystemStatus.INITIALIZED, SubsystemStatus.WORKING):
             self.initialized_subsystems.add(msg.subsystem)
+
+            if was_offline:
+                self.offline_reported.discard(msg.subsystem)
        
         # Log only new reports or meaningful changes.
         if (previous is not None and previous['state'] == msg.state and previous['message'] == msg.message and not was_offline):
@@ -135,13 +139,43 @@ class HealthMonitor(Node):
         else:
             self.get_logger().info(log_message)
 
-    def heartbeat_callback(self, msg):
-        self.last_heartbeat[msg.subsystem] = (self.steady_clock.now())
-         
-        # A heartbeat has arrived again after an OFFLINE event.
-        if msg.subsystem in self.offline_reported:
-            self.offline_reported.remove(msg.subsystem)
-            self.get_logger().info(f"{msg.subsystem} heartbeat restored.")
+    def heartbeat_callback(self, msg: SubsystemStatus):
+        self.last_heartbeat[msg.subsystem] = self.steady_clock.now()
+
+        # A heartbeat has returned after an OFFLINE event.
+        if msg.subsystem not in self.offline_reported:
+            return
+
+        # A heartbeat alone does not mean the subsystem is healthy.
+        if msg.state not in (
+            SubsystemStatus.INITIALIZED,
+            SubsystemStatus.WORKING,
+        ):
+            return
+
+        self.offline_reported.remove(msg.subsystem)
+
+        state_name = {SubsystemStatus.INITIALIZED: 'INITIALIZED',SubsystemStatus.WORKING: 'WORKING'}[msg.state]
+
+        # Update the Health Monitor's internal status.
+        status = self.subsystem_statuses.get(msg.subsystem)
+
+        if status is not None:
+            status.update({'state': int(msg.state),'state_name': state_name,'message': msg.message,'offline_reported': False})
+
+        # Publish recovery event.
+        recovery_msg = SubsystemStatus()
+        recovery_msg.header.stamp = self.get_clock().now().to_msg()
+        recovery_msg.subsystem = msg.subsystem
+        recovery_msg.state = msg.state
+        recovery_msg.message = (
+            f"Heartbeat restored. Subsystem reports {state_name}: "
+            f"{msg.message}"
+        )
+
+        self.health_event_publisher.publish(recovery_msg)
+
+        self.get_logger().info(f"{msg.subsystem} heartbeat restored. "f"Current state: {state_name}")
             
     def check_heartbeat_health(self):
         now = self.steady_clock.now()
@@ -159,6 +193,19 @@ class HealthMonitor(Node):
                     continue
 
                 self.offline_reported.add(subsystem)
+                
+                status = self.subsystem_statuses.get(subsystem)
+
+                if status is not None:
+                    status.update({
+                        'state': int(SubsystemStatus.OFFLINE),
+                        'state_name': 'OFFLINE',
+                        'message': (
+                            f"Heartbeat timeout: no heartbeat received "
+                            f"for {elapsed_sec:.1f} seconds"
+                        ),
+                        'offline_reported': True,
+                    })
 
                 offline_msg = SubsystemStatus()
                 offline_msg.header.stamp = (self.get_clock().now().to_msg())

@@ -110,6 +110,11 @@ class GCSBackend(Node):
             SetMissionConfig, '/mission/set_config')
         self.pending_config_requests = set()
         
+        # Operator-authorized READY service
+        self.ready_client = self.create_client(
+            Trigger, '/mission/ready')
+        self.pending_ready_requests = set()
+        
         # Operator-authorized ARM service
         self.start_arm_client = self.create_client(
             Trigger, '/mission/arm')
@@ -408,6 +413,8 @@ class GCSBackend(Node):
                     remote_address, request_id, False, 'Mission configuration is only accepted during READY')
                 return
             self.handle_set_config_command(packet, remote_address)
+        if command in ('ready', 'READY'):
+            self.handle_ready_command(packet, remote_address)
         elif command in ('start_takeoff', 'START_TAKEOFF'):
             if self.current_mission_phase != MissionState.TAKEOFF:
                 self.send_takeoff_command_response(
@@ -516,6 +523,84 @@ class GCSBackend(Node):
         finally:
             self.pending_config_requests.discard(request_key)
 
+    def handle_ready_command(self, packet, remote_address):
+        """Forward operator READY authorization to Mission Manager."""
+
+        request_id = packet.get('request_id')
+
+        if not isinstance(request_id, str) or not request_id.strip():
+            self.send_ready_command_response(remote_address, None, False, 'A valid request_id is required')
+            return
+
+        # READY authorization is valid only in the READY phase.
+        if self.current_mission_phase != MissionState.READY:
+            self.send_ready_command_response(remote_address, request_id, False, 'READY authorization is only accepted during READY')
+            return
+
+        request_key = (remote_address, request_id)
+
+        if request_key in self.pending_ready_requests:
+            self.send_ready_command_response(remote_address,request_id,False,'This READY request is already pending')
+            return
+
+        if not self.ready_client.service_is_ready():
+            self.send_ready_command_response(remote_address,request_id,False,'Mission Manager READY service is unavailable')
+            return
+
+        try:
+            request = Trigger.Request()
+
+            self.pending_ready_requests.add(request_key)
+
+            future = self.ready_client.call_async(request)
+
+            future.add_done_callback(
+                lambda completed_future:
+                    self.ready_response_callback(completed_future, remote_address, request_id, request_key)
+            )
+
+            self.get_logger().info(
+                f'Operator READY authorization forwarded: {request_id}'
+            )
+
+        except Exception as error:
+            self.pending_ready_requests.discard(request_key)
+
+            self.send_ready_command_response(remote_address, request_id, False, f'Failed to submit READY authorization: {error}')
+    
+    def ready_response_callback(self, future, remote_address, request_id, request_key):
+        """Handle Mission Manager's READY authorization response."""
+
+        try:
+            response = future.result()
+
+            self.send_ready_command_response( remote_address,request_id,response.success,response.message)
+            self.get_logger().info(f'READY authorization response: {response.message}')
+        except Exception as error:
+            self.get_logger().error(f'READY authorization service failed: {error}')
+
+            self.send_ready_command_response(remote_address, request_id, False, 'Mission Manager READY service call failed',)
+        finally:
+            self.pending_ready_requests.discard(request_key)
+    
+    def send_ready_command_response(self, remote_address, request_id, accepted, message):
+        """Send READY authorization result back to GCS."""
+
+        response_packet = {
+            'type': 'command_response',
+            'protocol_version': 1,
+            'cmd': 'ready',
+            'request_id': request_id,
+            'accepted': bool(accepted),
+            'message': message,
+        }
+
+        try:
+            self.udp_sender.send_to(response_packet, remote_address)
+
+        except OSError as error:
+            self.get_logger().error(f'Failed to send READY response: {error}')
+    
     def send_command_response(
         self,
         remote_address,

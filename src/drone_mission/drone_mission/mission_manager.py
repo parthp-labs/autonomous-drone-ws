@@ -93,6 +93,13 @@ class MissionManager(Node):
             self.subsystem_status_callback,
             subsystem_status_qos,
         )
+        
+        self.health_event_subscriber = self.create_subscription(
+            SubsystemStatus,
+            '/system/health_events',
+            self.health_event_callback,
+            subsystem_status_qos,
+        )
 
         # Flight controller telemetry
         self.drone_state_subscriber = self.create_subscription(
@@ -109,6 +116,12 @@ class MissionManager(Node):
             SetMissionConfig,
             '/mission/set_config',
             self.set_mission_config_callback,
+        )
+        
+        self.ready_service = self.create_service(
+            Trigger,
+            '/mission/ready',
+            self.ready_callback,
         )
 
         self.arm_service = self.create_service(
@@ -263,6 +276,11 @@ class MissionManager(Node):
             self.get_logger().error(log_message)
         else:
             self.get_logger().info(log_message)
+            
+            
+        if msg.state == SubsystemStatus.FAILED:
+            self.handle_subsystem_fault(msg.subsystem,'FAILED', msg.message)
+
 
     def drone_state_callback(self, msg: DroneState):
         """Track actual flight-controller state."""
@@ -379,10 +397,8 @@ class MissionManager(Node):
         if not response.accepted:
             self.get_logger().warning(
                 f"Mission configuration rejected: {response.message}")
-            return False
-            
-        self.transition_to(MissionState.ARMING, "Mission in ARM stage", "Mission parameters successfully set")
-        
+            return response
+                    
         return response
 
     def arm_response_callback(self, future):
@@ -535,6 +551,51 @@ class MissionManager(Node):
 
         return response
 
+    def ready_callback(self, request, response):
+        """Accept operator authorization to proceed from READY to ARMING."""
+
+        del request
+
+        # Verify current mission phase.
+        if self.current_phase != MissionState.READY:
+            response.success = False
+            response.message = "READY authorization is only accepted during READY"
+            return response
+
+        # Verify existing mission configuration.
+        if self.mission_config is None:
+            response.success = False
+            response.message = "Mission configuration is missing"
+            return response
+
+        # Revalidate required subsystem health before proceeding.
+        unhealthy_subsystems = []
+
+        for subsystem in sorted(self.required_subsystems):
+            status = self.subsystem_statuses.get(subsystem)
+
+            if status is None:
+                unhealthy_subsystems.append(f"{subsystem} (NO REPORT)")
+
+            elif status['state'] not in (
+                SubsystemStatus.INITIALIZED,
+                SubsystemStatus.WORKING,
+            ):
+                unhealthy_subsystems.append(f"{subsystem} ({status['state_name']})")
+
+        if unhealthy_subsystems:
+            response.success = False
+            response.message = ("Cannot proceed to ARMING. Unhealthy subsystems: " + ", ".join(unhealthy_subsystems))
+            return response
+
+        # Accept operator authorization.
+        self.transition_to(MissionState.ARMING, "GCS READY authorization accepted", "Operator authorized progression to ARMING")
+
+        response.success = True
+        response.message = "Mission authorized. Transitioned to ARMING."
+
+        return response
+
     def start_arm_callback(self, request, response):
         """Accept explicit operator authorization for arming."""
 
@@ -624,7 +685,98 @@ class MissionManager(Node):
         )
 
         return True
+    
+    def handle_required_subsystem_fault(self, subsystem, state_name, message):
+        """Return to SYSTEM_CHECK if a required subsystem fails in READY."""
 
+        if subsystem not in self.required_subsystems:
+            return
+
+        if self.current_phase != MissionState.READY:
+            return
+
+        self.transition_to(MissionState.SYSTEM_CHECK,f"System check required: {subsystem} is {state_name}", f"Required subsystem {subsystem} reported "f"{state_name}: {message}")
+
+    def health_event_callback(self, msg: SubsystemStatus):
+        """Handle subsystem offline and recovery events."""
+
+        if msg.subsystem not in self.required_subsystems:
+            return
+
+        # Handle heartbeat timeout.
+        if msg.state == SubsystemStatus.OFFLINE:
+            self.subsystem_statuses[msg.subsystem] = {
+                'state': int(msg.state),
+                'state_name': 'OFFLINE',
+                'message': msg.message,
+                'stamp': {
+                    'sec': msg.header.stamp.sec,
+                    'nanosec': msg.header.stamp.nanosec,
+                },
+            }
+
+            self.get_logger().error(f"{msg.subsystem} is OFFLINE: {msg.message}")
+
+            self.handle_subsystem_fault(msg.subsystem,'OFFLINE',msg.message)
+
+            return
+
+        # Handle recovery after an OFFLINE event.
+        if msg.state in (SubsystemStatus.INITIALIZED, SubsystemStatus.WORKING):
+
+            previous = self.subsystem_statuses.get(msg.subsystem)
+
+            # Only treat this as recovery if the subsystem was OFFLINE.
+            if previous is None or previous['state'] != SubsystemStatus.OFFLINE:
+                return
+
+            state_name = ('WORKING' if msg.state == SubsystemStatus.WORKING else 'INITIALIZED')
+
+            self.subsystem_statuses[msg.subsystem] = {
+                'state': int(msg.state),
+                'state_name': state_name,
+                'message': msg.message,
+                'stamp': {
+                    'sec': msg.header.stamp.sec,
+                    'nanosec': msg.header.stamp.nanosec,
+                },
+            }
+
+            self.get_logger().info(f"{msg.subsystem} recovered: {state_name}")
+            
+            if self.current_phase == MissionState.SYSTEM_CHECK:
+                self.evaluate_system_readiness()
+        
+    def handle_subsystem_fault(self, subsystem, state_name, message):
+        """Dispatch subsystem faults to the appropriate stage handler."""
+
+        if subsystem not in self.required_subsystems:
+            return
+
+        # SYSTEM_CHECK already handles unhealthy subsystem states
+        # through evaluate_system_readiness().
+        if self.current_phase == MissionState.SYSTEM_CHECK:
+            return
+
+        fault_handlers = {
+            MissionState.READY: self.handle_ready_fault,
+        }
+
+        handler = fault_handlers.get(self.current_phase)
+
+        if handler is None:
+            self.get_logger().warning(f"Fault in {subsystem} ({state_name}) during "f"mission phase {self.current_phase}.""No stage-specific fault policy implemented yet.")
+            return
+
+        handler(subsystem, state_name, message)
+    
+    def handle_ready_fault(self, subsystem, state_name, message):
+        """Handle required subsystem failures during READY."""
+
+        if self.current_phase != MissionState.READY:
+            return
+
+        self.transition_to(MissionState.SYSTEM_CHECK, f"System check required: {subsystem} is {state_name}", f"Required subsystem {subsystem} reported " f"{state_name}: {message}")
 
 def main(args=None):
     rclpy.init(args=args)
